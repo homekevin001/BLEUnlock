@@ -172,6 +172,32 @@ func verifySecondaryClick(_ app: TestApplication, _ delegate: AppDelegate, _ but
     delegate.mainMenu.delegate = previous
 }
 
+// Check the actual template raster, including the transparent groove, at both display scales.
+func verifyTabletMask() {
+    for scale in [1, 2] {
+        let width = scale * 16
+        let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: width,
+                                      bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                      isPlanar: false, colorSpaceName: .deviceRGB,
+                                      bytesPerRow: 0, bitsPerPixel: 0)!
+        bitmap.size = NSSize(width: 16, height: 16)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        AppDelegate.awakeIcon.draw(in: NSRect(origin: .zero, size: bitmap.size))
+        NSGraphicsContext.restoreGraphicsState()
+        func alpha(_ x: Int, _ y: Int) -> CGFloat {
+            return bitmap.colorAt(x: x * scale, y: y * scale)!.alphaComponent
+        }
+        check(alpha(0, 0) < 0.05 && alpha(15, 15) < 0.05, "transparent corners")
+        check(alpha(4, 8) > 0.95 && alpha(12, 8) > 0.95, "solid tablet")
+        check(alpha(8, 4) < 0.05 && alpha(8, 8) < 0.05 && alpha(8, 11) < 0.05, "vertical groove")
+        check(alpha(8, 1) > 0.95 && alpha(8, 14) > 0.95, "continuous rim")
+        if let png = bitmap.representation(using: .png, properties: [:]) {
+            try! png.write(to: URL(fileURLWithPath: "build/awake@\(scale)x.png"))
+        }
+    }
+}
+
 // A dedicated test executable, with Bluetooth disabled and no access to login items or passwords.
 func smokeTest() {
     let app = TestApplication.shared as! TestApplication
@@ -189,7 +215,11 @@ func smokeTest() {
           "status item still bound after menu dismissal")
     check(powerAssertions().isEmpty, "clean baseline")
     button.performClick(nil)
-    check(delegate.ble.suspended && button.appearsDisabled && button.isEnabled, "dimmed and clickable")
+    check(delegate.ble.suspended && !button.appearsDisabled && button.isEnabled, "full contrast and clickable")
+    check(button.image === AppDelegate.awakeIcon && button.image?.isTemplate == true, "template tablet")
+    check(button.image?.size == NSSize(width: 16, height: 16) && button.title.isEmpty, "icon only")
+    check(button.toolTip == t("paused_hint"), "awake tooltip")
+    verifyTabletMask()
     check(powerAssertions().contains { $0.contains("PreventUserIdleDisplaySleep") }, "real display assertion")
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 23))
     let during = powerAssertions()
@@ -198,10 +228,12 @@ func smokeTest() {
     check(during.filter { $0.contains("UserIsActive") }.count == 1, "one user activity assertion")
     button.performClick(nil)
     check(!delegate.ble.suspended && !button.appearsDisabled, "second click")
+    check(button.image !== AppDelegate.awakeIcon && button.isEnabled, "Bluetooth icon restored")
     check(powerAssertions().isEmpty, "released after resume")
     button.performClick(nil)
     delegate.onScreenLock()
     check(powerAssertions().isEmpty && delegate.manualLock && !delegate.awake.paused, "lock overrides session")
+    check(button.image !== AppDelegate.awakeIcon, "manual lock clears awake indicator")
     button.performClick(nil)
     delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
     check(powerAssertions().isEmpty, "released on termination")

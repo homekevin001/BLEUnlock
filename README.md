@@ -6,11 +6,11 @@ BLEUnlock Awake 是基于 [BLEUnlock 1.12.2](https://github.com/ts1/BLEUnlock/re
 
 | 操作 | 结果 |
 | --- | --- |
-| 左键单击 | 图标变灰，暂停蓝牙监测、自动锁屏、靠近唤醒和自动解锁，保持屏幕常亮 |
+| 左键单击 | 图标切换为带竖槽的圆形药片，暂停蓝牙监测、自动锁屏、靠近唤醒和自动解锁，保持屏幕常亮 |
 | 再单击 | 结束常亮，重新监测原设备。收到新的近距离信号后才允许自动解锁 |
 | 右键或按住 Control 单击 | 打开设备、距离、锁定延迟、登录启动等原有选项，菜单里也可以切换常亮 |
 
-**灰色图标表示离开时不会自动锁屏。** 常亮没有倒计时。手动锁屏、显示器或系统睡眠、切换用户、进入屏保和退出应用都会结束这次常亮。重新启动默认监测。常亮期间仍可手动锁屏，合盖和系统强制执行的安全策略仍然有效。
+**圆形药片图标表示离开时不会自动锁屏。** 常亮没有倒计时。手动锁屏、显示器或系统睡眠、切换用户、进入屏保和退出应用都会结束这次常亮。重新启动默认监测。常亮期间仍可手动锁屏，合盖和系统强制执行的安全策略仍然有效。
 
 ## 首次使用
 
@@ -43,9 +43,9 @@ shasum -a 256 -c BLEUnlock-Awake-*.zip.sha256
 
 ## English
 
-An independent fork of BLEUnlock for macOS. Click the menu bar icon to pause proximity actions and keep the display awake indefinitely. The icon dims. Click again to end the session and resume monitoring. Right-click or Control-click for settings. Locking the screen or sleeping ends the session.
+An independent fork of BLEUnlock for macOS. Click the menu bar icon to pause proximity actions and keep the display awake indefinitely. A round tablet with a vertical groove replaces the Bluetooth icon. Click again to end the session and resume monitoring. Right-click or Control-click for settings. Locking the screen or sleeping ends the session.
 
-Quit the original app before running this version. Grant Bluetooth access and check your device selection. Automatic unlocking is optional and requires Accessibility access and a new Keychain entry entered locally in the app. Proximity alone cannot establish identity. While the icon is dim, walking away will **not** lock the Mac. The universal download is ad hoc signed and has not been notarized. To build locally with Command Line Tools, run `./build.py test` followed by `./build.py package`.
+Quit the original app before running this version. Grant Bluetooth access and check your device selection. Automatic unlocking is optional and requires Accessibility access and a new Keychain entry entered locally in the app. Proximity alone cannot establish identity. While the tablet icon is visible, walking away will **not** lock the Mac. The universal download is ad hoc signed and has not been notarized. To build locally with Command Line Tools, run `./build.py test` followed by `./build.py package`.
 
 ## License and credits
 

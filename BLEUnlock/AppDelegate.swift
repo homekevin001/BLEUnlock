@@ -51,12 +51,27 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         !isScreenLocked() && CGDisplayIsAsleep(CGMainDisplayID()) == 0
     }
 
+    /// A scored tablet at the same 16 pt size as the original Bluetooth glyph.
+    /// The transparent vertical groove stays visible on light and dark menu bars.
+    static let awakeIcon: NSImage = {
+        let icon = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { _ in
+            let tablet = NSBezierPath(ovalIn: NSRect(x: 0.5, y: 0.5, width: 15, height: 15))
+            tablet.append(NSBezierPath(roundedRect: NSRect(x: 7, y: 2.5, width: 2, height: 11),
+                                       xRadius: 1, yRadius: 1))
+            tablet.windingRule = .evenOdd
+            NSColor.black.setFill()
+            tablet.fill()
+            return true
+        }
+        icon.isTemplate = true
+        icon.accessibilityDescription = t("paused_status")
+        return icon
+    }()
+
     private func updateStatus() {
         guard let button = statusItem.button else { return }
-        let imageName = connected || awake.paused ? "StatusBarConnected" : "StatusBarDisconnected"
-        button.image = NSImage(named: imageName)
-        // isEnabled must remain true so the second click always works.
-        button.appearsDisabled = awake.paused
+        let imageName = connected ? "StatusBarConnected" : "StatusBarDisconnected"
+        button.image = awake.paused ? Self.awakeIcon : NSImage(named: imageName)
         let hint = t(awake.paused ? "paused_hint" : "monitor_hint")
         let needsSetup = !awake.paused && setupItem?.isHidden == false
         button.toolTip = needsSetup ? hint + "\n" + t("setup_unlock") : hint

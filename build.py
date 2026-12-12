@@ -55,7 +55,7 @@ def ui_resources():
 
 def compile_swift(arch, tests=False):
     target = arch + "-apple-macos" + VERSION
-    obj = BUILD / (arch + ".o")
+    obj = BUILD / (arch + ("-test.o" if tests else ".o"))
     exe = BUILD / ("SessionTests" if tests else "BLEUnlock-" + arch)
     run("xcrun", "clang", "-target", target, "-isysroot", SDK, "-O2", "-c",
         "BLEUnlock/lowlevel.c", "-o", obj)
