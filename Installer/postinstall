@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+[ "$(/usr/bin/id -u)" = 0 ] && [ "$3" = / ] || exit 1
+label=io.github.homekevin001.BLEUnlockAwake.Power
+helper="/Library/PrivilegedHelperTools/$label"
+plist="/Library/LaunchDaemons/$label.plist"
+[ ! -L "$helper" ] && [ ! -L "$plist" ] || exit 1
+[ "$(/usr/bin/stat -f %u:%g:%OLp "$helper")" = 0:0:755 ] || exit 1
+[ "$(/usr/bin/stat -f %u:%g:%OLp "$plist")" = 0:0:644 ] || exit 1
+/usr/bin/codesign --verify --all-architectures --strict -R="identifier \"$label\"" "$helper"
+/usr/bin/plutil -lint "$plist"
+/bin/launchctl bootstrap system "$plist"
+/bin/launchctl print "system/$label" >/dev/null

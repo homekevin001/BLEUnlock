@@ -37,7 +37,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     var inScreensaver = false
     var lastRSSI: Int? = nil
 
+    #if SESSION_TESTS
+    var awake = AwakeSession()
+    #else
     let awake = AwakeSession()
+    #endif
     var setupItem: NSMenuItem?
     var passwordItem: NSMenuItem?
     var pauseItem: NSMenuItem?
@@ -71,16 +75,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     private func updateStatus() {
         guard let button = statusItem.button else { return }
         let imageName = connected ? "StatusBarConnected" : "StatusBarDisconnected"
-        button.image = awake.paused ? Self.awakeIcon : NSImage(named: imageName)
-        let hint = t(awake.paused ? "paused_hint" : "monitor_hint")
+        button.image = awake.active ? Self.awakeIcon : NSImage(named: imageName)
+        let pending = awake.paused && !awake.active
+        let hint = t(pending ? "power_starting" : awake.active ? "paused_hint" : "monitor_hint")
+        let state = t(pending ? "power_starting" : awake.active ? "paused_status" : "monitoring")
         let needsSetup = !awake.paused && setupItem?.isHidden == false
         button.toolTip = needsSetup ? hint + "\n" + t("setup_unlock") : hint
         button.setAccessibilityLabel("BLEUnlock Awake")
         button.setAccessibilityHelp(hint)
-        button.setAccessibilityValue(awake.paused ? t("paused_status") : t("monitoring"))
+        button.setAccessibilityValue(state)
         pauseItem?.title = t(awake.paused ? "resume_monitor" : "pause_monitor")
         if awake.paused {
-            monitorMenuItem?.title = t("paused_status")
+            monitorMenuItem?.title = state
         } else if !connected {
             monitorMenuItem?.title = t(ble.monitoredUUID == nil ? "device_not_set" : "not_detected")
         }
@@ -116,24 +122,44 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
     @objc func togglePause() {
         if awake.paused {
-            finishPause()
+            finishPause(confirmed: { [weak self] restored in
+                guard let self, !restored, !self.awake.paused else { return }
+                statusLog.error("Sleep restoration not confirmed")
+                if self.canPresent { self.errorModal(t("power_recovery")) }
+            })
         } else {
-            guard awake.start() else {
-                errorModal(t("awake_failed"))
-                return
-            }
             resetPendingActions()
             ble.suspendMonitoring()
-            statusLog.notice("Monitoring paused, display assertion acquired")
             connected = false
             lastRSSI = nil
+            awake.start()
             updateStatus()
         }
     }
 
-    private func finishPause(manual: Bool = false) {
+    private func powerChanged(_ result: PowerStatus) {
+        let key: String
+        switch result {
+        case .ready:
+            statusLog.notice("Lid session confirmed")
+            updateStatus()
+            return
+        case .missing: key = "power_missing"
+        case .busy: key = "power_busy"
+        case .reserve: key = "power_reserve"
+        case .heat: key = "power_heat"
+        case .expired: key = "power_expired"
+        case .unavailable: key = "awake_failed"
+        }
+        statusLog.error("Awake session ended: \(key, privacy: .public)")
+        let visible = canPresent && awake.lidClosed() != true
+        finishPause(manual: !visible)
+        if visible { errorModal(t(key)) }
+    }
+
+    private func finishPause(manual: Bool = false, confirmed: ((Bool) -> Void)? = nil) {
         guard ble.suspended else { return }
-        awake.stop()
+        awake.stop(confirmed: confirmed)
         resetPendingActions()
         if manual { manualLock = true }
         ble.resumeMonitoring()
@@ -142,7 +168,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     @objc func onScreenLock() {
-        if awake.paused { finishPause(manual: true) }
+        if awake.paused {
+            manualLock = true
+            awake.dim()
+        }
     }
 
     @objc func onConsoleResign() {
@@ -161,8 +190,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         button.target = self
         button.action = #selector(statusClicked(_:))
         button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        awake.canKeepAwake = { [weak self] in self?.canPresent == true }
-        awake.didExpire = { [weak self] in self?.finishPause(manual: true) }
+        awake.canPresent = { [weak self] in self?.canPresent == true }
+        awake.didChange = { [weak self] in self?.powerChanged($0) }
+        LidMonitor.shared.changed = { [weak self] in self?.awake.refreshDisplay() }
         updateStatus()
     }
 
@@ -365,6 +395,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     func updatePresence(presence: Bool, reason: String) {
         guard !awake.paused, consoleActive, !systemSleep else { return }
         if presence {
+            if displaySleep && LidMonitor.shared.closed == true { return }
             if ble.unlockRSSI != ble.UNLOCK_DISABLED {
                 if let un = userNotification {
                     NSUserNotificationCenter.default.removeDeliveredNotification(un)
@@ -480,6 +511,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         print("display wake")
         //unlockedAt = Date().timeIntervalSince1970
         displaySleep = false
+        awake.refreshDisplay()
         wakeTimer?.invalidate()
         wakeTimer = nil
         tryUnlockScreen()
@@ -488,7 +520,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     @objc func onDisplaySleep() {
         print("display sleep")
         displaySleep = true
-        finishPause(manual: true)
+        awake.dim()
     }
 
     @objc func onSystemWake() {
@@ -515,6 +547,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
     @objc func onUnlock() {
         manualLock = false
+        awake.refreshDisplay()
         guard !awake.paused else { return }
         let ticket = awake.generation
         Timer.scheduledTimer(withTimeInterval: 2, repeats: false, block: { _ in
@@ -531,12 +564,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     @objc func onScreensaverStart() {
         print("screensaver start")
         inScreensaver = true
-        finishPause(manual: true)
+        awake.dim()
     }
 
     @objc func onScreensaverStop() {
         print("screensaver stop")
         inScreensaver = false
+        awake.refreshDisplay()
     }
 
     @objc func selectDevice(item: NSMenuItem) {
@@ -777,7 +811,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
     @objc func lockNow() {
         guard !isScreenLocked() else { return }
-        finishPause(manual: true)
+        awake.dim()
         manualLock = true
         resetPendingActions()
         pauseNowPlaying()

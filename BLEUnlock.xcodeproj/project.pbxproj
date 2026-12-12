@@ -19,6 +19,9 @@
 		3D953797227853E20017D8B9 /* AboutBox.xib in Resources */ = {isa = PBXBuildFile; fileRef = 3D953799227853E20017D8B9 /* AboutBox.xib */; };
 		3DCAAA7D22ADE9830011A2DA /* Preferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DCAAA7C22ADE9830011A2DA /* Preferences.swift */; };
 		A1125A0E508B12341C449902 /* AwakeSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1125A0E508B12341C449901 /* AwakeSession.swift */; };
+		A1125A0E508B12341C449912 /* PowerProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1125A0E508B12341C449911 /* PowerProtocol.swift */; };
+		A1125A0E508B12341C449922 /* PowerConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1125A0E508B12341C449921 /* PowerConnection.swift */; };
+		A1125A0E508B12341C449932 /* LidMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1125A0E508B12341C449931 /* LidMonitor.swift */; };
 		3DD4B654226C1C3200451B7B /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DD4B653226C1C3200451B7B /* AppDelegate.swift */; };
 		3DD4B659226C1C3400451B7B /* MainMenu.xib in Resources */ = {isa = PBXBuildFile; fileRef = 3DD4B657226C1C3400451B7B /* MainMenu.xib */; };
 		3DD4B664226C1CF000451B7B /* lowlevel.c in Sources */ = {isa = PBXBuildFile; fileRef = 3DD4B663226C1CF000451B7B /* lowlevel.c */; };
@@ -54,6 +57,9 @@
 		3DC0BC6922728FF1001145EC /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		3DCAAA7C22ADE9830011A2DA /* Preferences.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = Preferences.swift; sourceTree = "<group>"; };
 		A1125A0E508B12341C449901 /* AwakeSession.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AwakeSession.swift; sourceTree = "<group>"; };
+		A1125A0E508B12341C449911 /* PowerProtocol.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = PowerProtocol.swift; sourceTree = "<group>"; };
+		A1125A0E508B12341C449921 /* PowerConnection.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = PowerConnection.swift; sourceTree = "<group>"; };
+		A1125A0E508B12341C449931 /* LidMonitor.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = LidMonitor.swift; sourceTree = "<group>"; };
 		3DD4B650226C1C3200451B7B /* BLEUnlock.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BLEUnlock.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		3DD4B653226C1C3200451B7B /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		3DD4B658226C1C3400451B7B /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.xib; name = Base; path = Base.lproj/MainMenu.xib; sourceTree = "<group>"; };
@@ -134,6 +140,9 @@
 				3DC0BC6922728FF1001145EC /* Info.plist */,
 				3DCAAA7C22ADE9830011A2DA /* Preferences.swift */,
 				A1125A0E508B12341C449901 /* AwakeSession.swift */,
+				A1125A0E508B12341C449911 /* PowerProtocol.swift */,
+				A1125A0E508B12341C449921 /* PowerConnection.swift */,
+				A1125A0E508B12341C449931 /* LidMonitor.swift */,
 				3DD4B662226C1CEF00451B7B /* lowlevel.h */,
 				3DD4B663226C1CF000451B7B /* lowlevel.c */,
 				3DD4B657226C1C3400451B7B /* MainMenu.xib */,
@@ -298,6 +307,9 @@
 				3DD4B664226C1CF000451B7B /* lowlevel.c in Sources */,
 				3DCAAA7D22ADE9830011A2DA /* Preferences.swift in Sources */,
 				A1125A0E508B12341C449902 /* AwakeSession.swift in Sources */,
+				A1125A0E508B12341C449912 /* PowerProtocol.swift in Sources */,
+				A1125A0E508B12341C449922 /* PowerConnection.swift in Sources */,
+				A1125A0E508B12341C449932 /* LidMonitor.swift in Sources */,
 				3D95379522784D550017D8B9 /* AboutBox.swift in Sources */,
 				3D6070E226DBC68E00EE4E48 /* LEDeviceInfo.swift in Sources */,
 				3D79FD7D226C335100A373C0 /* appleDeviceNames.swift in Sources */,

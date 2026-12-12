@@ -3,3 +3,4 @@ set -eu
 cd "$(dirname "$0")"
 ./build.py test
 ./build.py package
+(cd build && shasum -a 256 -c BLEUnlock-Awake-Power-*.pkg.sha256)

@@ -9,13 +9,29 @@ func check(_ condition: @autoclosure () -> Bool, _ message: String, line: UInt =
 final class TestLease: AwakeLease {
     var available = true
     var held = 0
-    var renewals = 0
     func acquire() -> Bool {
         if available { held += 1 }
         return available
     }
-    func renew() -> Bool { renewals += 1; return available }
     func release() { held -= 1 }
+}
+
+final class TestSystem: SystemLease {
+    var sessions = 0
+    var renewals = 0
+    var next: PowerStatus? = .ready
+    var report: ((PowerStatus) -> Void)?
+    func begin(_ report: @escaping (PowerStatus) -> Void) {
+        sessions += 1
+        self.report = report
+        if let next { report(next) }
+    }
+    func renew() { renewals += 1 }
+    func end(_ confirmed: ((Bool) -> Void)?) {
+        report = nil
+        sessions -= 1
+        confirmed?(true)
+    }
 }
 
 final class Observer: BLEDelegate {
@@ -33,33 +49,68 @@ func sessionTests() {
     check(AwakeSession.click(.rightMouseUp, control: false) == .menu, "secondary button")
     check(AwakeSession.click(.leftMouseUp, control: true) == .menu, "control click")
     let lease = TestLease()
-    let session = AwakeSession(lease: lease)
+    let system = TestSystem()
+    let session = AwakeSession(display: lease, system: system)
     let ticket = session.generation
     var unlocked = false
-    var ended = 0
-    session.canKeepAwake = { unlocked }
-    session.didExpire = { ended += 1 }
-    check(!session.start() && lease.held == 0, "locked display")
+    var closed: Bool? = false
+    var result = PowerStatus.ready
+    session.canPresent = { unlocked }
+    session.lidClosed = { closed }
+    var sleepRequests = 0
+    session.sleepUndockedDisplay = { sleepRequests += 1; return true }
+    session.didChange = { result = $0 }
+    session.start()
+    check(!session.paused && lease.held == 0, "locked display")
     unlocked = true
     lease.available = false
-    check(!session.start() && session.accepts(ticket), "acquisition failed safely")
+    session.start()
+    check(!session.paused && session.accepts(ticket), "acquisition failed safely")
     lease.available = true
-    check(session.start() && session.start() && lease.held == 1, "single lease")
+    closed = nil
+    session.start()
+    check(!session.paused && system.sessions == 0, "no lid sensor")
+    closed = false
+    session.start()
+    session.start()
+    check(session.active && lease.held == 1 && system.sessions == 1, "single lease")
     check(!session.accepts(ticket) && !session.accepts(session.generation), "pause gate")
     session.heartbeat()
-    check(lease.renewals == 1 && session.paused, "renewed")
+    check(system.renewals == 1 && session.paused, "renewed")
+    closed = true
+    session.refreshDisplay()
+    check(lease.held == 0 && session.active && system.sessions == 1, "lid closes with screen still awake")
     unlocked = false
     session.heartbeat()
-    check(ended == 1 && lease.held == 0 && !session.paused, "manual lock")
+    check(sleepRequests == 1, "one display-sleep request per close")
+    closed = false
+    session.refreshDisplay()
+    check(lease.held == 0 && session.active, "do not light the lock screen")
     unlocked = true
-    check(session.start(), "restart")
-    lease.available = false
+    session.refreshDisplay()
+    check(lease.held == 1 && session.active && system.sessions == 1, "open and unlocked")
+    system.report?(.heat)
+    check(!session.paused && result == .heat && lease.held == 0 && system.sessions == 0, "safety stop")
+    for rejection in [PowerStatus.reserve, .busy, .unavailable, .missing] {
+        system.next = rejection
+        session.start()
+        check(!session.paused && result == rejection && lease.held == 0 && system.sessions == 0, "no false success")
+    }
+    system.next = nil
+    session.start()
+    check(!session.active && session.paused, "waiting for reply")
+    let old = system.report
+    session.stop()
+    session.start()
+    old?(.ready)
+    check(!session.active, "ignore a stale start reply")
     session.heartbeat()
-    check(ended == 2 && !session.paused && lease.held == 0, "renewal failed")
-    lease.available = true
+    check(result == .expired && lease.held == 0 && !session.paused, "timeout")
+    system.next = .ready
     for _ in 0..<100 {
         let old = session.generation
-        check(session.start(), "repeated click")
+        session.start()
+        check(session.active && system.sessions == 1, "repeated click")
         session.stop()
         session.stop()
         check(lease.held == 0 && !session.accepts(old), "stale action discarded")
@@ -203,6 +254,16 @@ func smokeTest() {
     let app = TestApplication.shared as! TestApplication
     app.setActivationPolicy(.accessory)
     let delegate = AppDelegate()
+    let system = TestSystem()
+    if let closed = LidMonitor.shared.closed {
+        print("Real clamshell snapshot: closed =", closed)
+    } else {
+        print("No lid sensor detected on this machine")
+    }
+    delegate.awake = AwakeSession(system: system)
+    var closed = false
+    delegate.awake.lidClosed = { closed }
+    delegate.awake.sleepUndockedDisplay = { true }
     delegate.constructMenu()
     let button = delegate.statusItem.button!
     verifySecondaryClick(app, delegate, button)
@@ -221,19 +282,38 @@ func smokeTest() {
     check(button.toolTip == t("paused_hint"), "awake tooltip")
     verifyTabletMask()
     check(powerAssertions().contains { $0.contains("PreventUserIdleDisplaySleep") }, "real display assertion")
-    RunLoop.main.run(until: Date(timeIntervalSinceNow: 23))
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 28))
     let during = powerAssertions()
     print("Assertions after renewal:", during)
     check(during.filter { $0.contains("PreventUserIdleDisplaySleep") }.count == 1, "one display assertion")
-    check(during.filter { $0.contains("UserIsActive") }.count == 1, "one user activity assertion")
+    check(!during.contains { $0.contains("UserIsActive") }, "no simulated user activity")
+    check(system.renewals == 1, "renewed system lease only")
+    closed = true
+    delegate.awake.refreshDisplay()
+    check(powerAssertions().isEmpty && delegate.awake.active, "close lid")
+    delegate.onDisplaySleep()
+    delegate.onDisplayWake()
+    check(powerAssertions().isEmpty && delegate.awake.active, "closed lid even if external display wakes")
+    closed = false
+    delegate.awake.refreshDisplay()
+    check(powerAssertions().count == 1 && delegate.awake.active, "open and visible")
     button.performClick(nil)
     check(!delegate.ble.suspended && !button.appearsDisabled, "second click")
     check(button.image !== AppDelegate.awakeIcon && button.isEnabled, "Bluetooth icon restored")
     check(powerAssertions().isEmpty, "released after resume")
     button.performClick(nil)
     delegate.onScreenLock()
-    check(powerAssertions().isEmpty && delegate.manualLock && !delegate.awake.paused, "lock overrides session")
-    check(button.image !== AppDelegate.awakeIcon, "manual lock clears awake indicator")
+    check(powerAssertions().isEmpty && delegate.manualLock && delegate.awake.active, "lock keeps system awake")
+    check(button.image === AppDelegate.awakeIcon, "session persists")
+    delegate.onUnlock()
+    check(powerAssertions().count == 1, "reacquire on unlock")
+    delegate.onScreensaverStart()
+    check(powerAssertions().isEmpty && delegate.awake.active, "saver respected")
+    delegate.onScreensaverStop()
+    check(powerAssertions().count == 1, "saver stopped")
+    delegate.onConsoleResign()
+    check(!delegate.awake.active && powerAssertions().isEmpty, "user switch ends session")
+    delegate.onConsoleActive()
     button.performClick(nil)
     delegate.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
     check(powerAssertions().isEmpty, "released on termination")

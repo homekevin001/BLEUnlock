@@ -2,17 +2,35 @@
 
 [下载 macOS 版](https://github.com/homekevin001/BLEUnlock/releases/latest) · [上游项目](https://github.com/ts1/BLEUnlock) · [原版选项说明](https://github.com/ts1/BLEUnlock#options)
 
-BLEUnlock Awake 是基于 [BLEUnlock 1.12.2](https://github.com/ts1/BLEUnlock/releases/tag/1.12.2) 的独立分支，保留原有菜单栏图标和蓝牙距离判断。需要临时常亮时，点一下图标就行。
+本分支是基于 [BLEUnlock 1.12.2](https://github.com/ts1/BLEUnlock/releases/tag/1.12.2) 的合盖运行候选版。**尚待接电和电池两种供电的实体合盖验收。** [稳定版 1.13.1](https://github.com/homekevin001/BLEUnlock/releases/tag/v1.13.1) 仅在开盖时防止空闲息屏，无需系统辅助程序。
 
 | 操作 | 结果 |
 | --- | --- |
-| 左键单击 | 图标切换为带竖槽的圆形药片，暂停蓝牙监测、自动锁屏、靠近唤醒和自动解锁，保持屏幕常亮 |
-| 再单击 | 结束常亮，重新监测原设备。收到新的近距离信号后才允许自动解锁 |
-| 右键或按住 Control 单击 | 打开设备、距离、锁定延迟、登录启动等原有选项，菜单里也可以切换常亮 |
+| 单击蓝牙图标 | 暂停距离监测、自动锁屏和自动解锁。系统确认防睡后显示药片图标 |
+| 开盖且未锁屏 | 阻止显示器因闲置熄灭，不模拟用户活动 |
+| 合盖 | 接电和电池都请求保持运行。无外接显示器时主动请求关屏一次。外接显示器由 macOS 管理 |
+| 手动锁屏或启动屏保 | 尊重锁屏，后台仍可运行。重新开盖并手动解锁后继续常亮 |
+| 再单击 | 结束防睡，检查设置是否恢复。重新监测原设备，等待新信号 |
+| 右键或 Control 单击 | 打开原有设置菜单 |
 
-**圆形药片图标表示离开时不会自动锁屏。** 常亮没有倒计时。手动锁屏、显示器或系统睡眠、切换用户、进入屏保和退出应用都会结束这次常亮。重新启动默认监测。常亮期间仍可手动锁屏，合盖和系统强制执行的安全策略仍然有效。
+**不要在包内或通风受阻的地方运行。** 按 [Apple 的通风要求](https://support.apple.com/zh-cn/102336) 在平稳、通风良好的表面使用。合盖前按 Control-Command-Q 手动锁屏，药片亮起期间走开不会触发蓝牙锁屏。开关没有固定倒计时。电量不高于 20%、系统报告严重或危急热状态、切换用户、系统实际睡眠、退出或失联都会触发恢复。恢复电源设置不保证立即入睡，也无法保证网络或具体任务持续可用。
 
-## 首次使用
+## 合盖运行候选版
+
+1. 使用同一次构建生成的应用 ZIP 与独立的 Power PKG，两者通过签名哈希配对。停止旧会话，关闭其他全局防睡功能。安装 PKG 需要一次管理员认证。系统服务只有固定的启用、续期和结束接口。应用不接收管理员密码。
+2. 解压应用，退出旧版后替换应用。保持原有设置和钥匙串路径，签名变化可能要求重新授权。缺少匹配的服务时不会显示已成功开启。
+3. 想使用苹果菜单中的“睡眠”，请先结束会话。系统级开关可能同时阻止手动睡眠。重启后不会自动开启会话。
+4. 回退时结束会话并退出，确认 `pmset -g` 中 `SleepDisabled` 已恢复。管理员可检查后执行 `sudo /bin/sh ./uninstall-power-service.sh` 移除本项目的辅助程序和启动项，再换回稳定版。有未恢复的标记时脚本会拒绝卸载。
+
+### 设计和验证
+
+普通的 [显示器防息屏请求](https://github.com/apple-oss-distributions/IOKitUser/blob/323ead896d04424f87184d8f6ff0cce811aab106/pwr_mgt.subproj/IOPMLib.h#L295-L314) 不能覆盖合盖。系统服务调用 `pmset -a disablesleep`，这是 [不区分电源的全机偏好](https://github.com/apple-oss-distributions/PowerManagement/blob/d415e45501842834a280930c3eed9186544a67f0/pmset/pmset.m#L5105-L5109)。此开关会持久化，且不属于有稳定兼容承诺的公开应用接口。若启用前已有其他工具关闭睡眠，本应用拒绝接管。运行时不要再开启其他同类工具，多个程序对同一布尔值的写入无法区分归属。
+
+服务只接受前台用户启动的配对应用。在写入前先记录恢复标记，核对内核与磁盘两边的状态，恢复后才删除标记。正常使用只在开始和结束写入。客户端每 25 秒确认存活，服务在会话或恢复期间每 10 秒检查保护条件，超过 90 秒未续期就尝试恢复。服务异常退出由 launchd 重启，开机也会检查上次遗留的标记。若服务被系统禁用或电源设置无法写入，仍可能需要手动恢复。
+
+实机验收需要分别在接电、仅电池且无外接屏时进行。开盖检查屏幕空闲行为，合盖至少两分钟，检查内屏状态、前台任务的时间记录和睡眠日志，再结束会话检查普通合盖睡眠。另测客户端退出、服务重启和供电切换。不要以图标或开关数值单独判定通过。
+
+## 蓝牙设置
 
 1. 退出原版并关闭其开机启动，避免两个应用同时管理锁屏。解压后把 `BLEUnlock Awake.app` 放入“应用程序”文件夹，打开后允许使用蓝牙。
 2. 右键点图标检查设备和信号。首次启动会读取原版的设备选择、延迟、距离等偏好。两版独立保存设置，不复制钥匙串内容、事件脚本或系统权限。若无法检测设备，请重新选择。
@@ -23,7 +41,7 @@ BLEUnlock Awake 是基于 [BLEUnlock 1.12.2](https://github.com/ts1/BLEUnlock/re
 
 - 蓝牙信号强度只反映设备的大致距离，可能受遮挡、干扰等影响，无法验证使用者身份。设备留在电脑旁时，其他人也可能获得访问权限。敏感场合请停用自动解锁并手动锁屏。
 - 自动解锁沿用上游的钥匙串和辅助功能机制。部分系统版本可能限制锁屏登录窗口的自动输入。系统启动、FileVault 解密等场景仍需本人登录。
-- 常亮通过 IOKit 临时请求阻止空闲息屏和睡眠，在会话中定期更新用户活动。无需运行其他常亮工具，不更改系统电源偏好。长时间使用会增加耗电。
+- 常亮会增加耗电，手动锁屏、系统屏保和其他安全策略优先。
 - 支持 macOS 13 及以上，通用包包含 Apple Silicon 和 Intel。发布包采用本地 ad hoc 签名，未经 Apple 公证，下载的应用可能被 Gatekeeper 拦截。建议在本机构建并核对源码。系统更新或签名变化后可能需要重新授权。没有后台自动下载更新的功能。
 
 ## 构建与测试
@@ -34,18 +52,18 @@ BLEUnlock Awake 是基于 [BLEUnlock 1.12.2](https://github.com/ts1/BLEUnlock/re
 ./build.py test
 ./build.py package
 cd build
-shasum -a 256 -c BLEUnlock-Awake-*.zip.sha256
+shasum -a 256 -c BLEUnlock-Awake-*.zip.sha256 BLEUnlock-Awake-Power-*.pkg.sha256
 ```
 
-在有图形桌面的 Mac 上还可从仓库根目录运行 `./build.py smoke`。它使用独立的测试进程验证菜单、真实的电源请求、续期和释放，不启动蓝牙扫描，不读取密码，也不会真的锁屏。
+在有图形桌面的 Mac 上还可从仓库根目录运行 `./build.py smoke`。它验证菜单、真实亮屏请求、XPC 身份校验和连接断开恢复。全机设置使用内存模拟，测试不会安装服务、锁屏、扫描蓝牙或读取密码。
 
-构建脚本从源码编译可执行文件。图标、资源目录和两个界面文件取自校验过的原版资源。没有安装原版时会下载固定版本的上游发布包，核验整个 ZIP 和每个所用资源的 SHA-256 后再使用。包内不包含上游可执行文件或旧的启动助手。
+构建脚本从源码编译可执行文件。图标、资源目录和两个界面文件取自校验过的原版资源。本机没有可复用的资源时会下载固定版本的上游发布包，核验整个 ZIP 和每个所用资源的 SHA-256 后再使用。包内不包含上游可执行文件或旧的启动助手。
 
 ## English
 
-An independent fork of BLEUnlock for macOS. Click the menu bar icon to pause proximity actions and keep the display awake indefinitely. A round tablet with a vertical groove replaces the Bluetooth icon. Click again to end the session and resume monitoring. Right-click or Control-click for settings. Locking the screen or sleeping ends the session.
+This branch is a closed-lid candidate. Only test it on a ventilated surface. Never run the Mac in a bag. Install the matching Power package and app from the same build. Click once to pause Bluetooth and keep working on AC or battery. The tablet appears only after the system confirms the request. The display stays awake while open and unlocked. Closing an undocked Mac requests display sleep. Lock manually before closing the lid. Click again to restore normal sleep and proximity monitoring.
 
-Quit the original app before running this version. Grant Bluetooth access and check your device selection. Automatic unlocking is optional and requires Accessibility access and a new Keychain entry entered locally in the app. Proximity alone cannot establish identity. While the tablet icon is visible, walking away will **not** lock the Mac. The universal download is ad hoc signed and has not been notarized. To build locally with Command Line Tools, run `./build.py test` followed by `./build.py package`.
+This uses a global, persistent macOS setting. A narrowly scoped launch daemon checks the paired client, battery and thermal state, restores on disconnect, and checks for unfinished cleanup at boot. Stop the session before using manual sleep or uninstalling. The local build is ad hoc signed and has not been notarized. The stable 1.13.1 release remains display-only.
 
 ## License and credits
 

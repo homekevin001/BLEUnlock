@@ -2,6 +2,13 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
 #include <IOKit/IOKitLib.h>
+#include <IOKit/IOMessage.h>
+#include <IOKit/pwr_mgt/IOPM.h>
+
+uint32_t lidStateMessage(void)
+{
+    return kIOPMMessageClamshellStateChange;
+}
 
 void wakeDisplay(void)
 {

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import platform
 import plistlib
+import re
 import subprocess
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
@@ -38,11 +39,12 @@ def digest(data):
 
 
 def ui_resources():
-    path = Path("/Applications/BLEUnlock.app/Contents/Resources")
-    if all((path / k).is_file() for k in RESOURCES):
-        files = {k: (path / k).read_bytes() for k in RESOURCES}
-        if all(digest(files[k]) == v for k, v in RESOURCES.items()):
-            return files
+    for name in ("BLEUnlock.app", APP):
+        path = Path("/Applications") / name / "Contents/Resources"
+        if all((path / k).is_file() for k in RESOURCES):
+            files = {k: (path / k).read_bytes() for k in RESOURCES}
+            if all(digest(files[k]) == v for k, v in RESOURCES.items()):
+                return files
     archive = BUILD / "BLEUnlock-1.12.2.zip"
     if not archive.is_file() or digest(archive.read_bytes()) != ARCHIVE_HASH:
         run("curl", "--proto", "=https", "--proto-redir", "=https", "-fLsS",
@@ -73,6 +75,101 @@ def verify(app):
     run("codesign", "--verify", "--strict", "--all-architectures", "--verbose=2", app)
 
 
+SERVICE = BUNDLE_ID + ".Power"
+ARCHS = ("arm64", "x86_64")
+
+
+def paired_requirement(path, identifier, archs):
+    hashes = []
+    for arch in archs:
+        data = subprocess.check_output(["codesign", "-dvvv", "--arch", arch, path],
+                                       stderr=subprocess.STDOUT, text=True)
+        token = re.search(r"^CDHash=([0-9a-f]{40})$", data, flags=re.M).group(1)
+        hashes.append('cdhash H"' + token + '"')
+    requirement = 'identifier "' + identifier + '" and (' + ' or '.join(hashes) + ')'
+    run("codesign", "--verify", "--strict", "--all-architectures", "-R=" + requirement, path)
+    return requirement
+
+
+def power_tests(xpc=False):
+    exe = BUILD / ("xpc-tests" if xpc else "power-tests")
+    sources = ["BLEUnlock/PowerProtocol.swift", "PowerService/PowerGuard.swift",
+               "PowerService/Safety.swift", "tests/FakePolicy.swift"]
+    if xpc:
+        sources.extend(["BLEUnlock/PowerConnection.swift", "PowerService/PowerServer.swift",
+                        "tests/xpc/main.swift"])
+    else:
+        sources.append("tests/power/main.swift")
+    run("xcrun", "swiftc", "-swift-version", "5", "-module-cache-path", BUILD / "module-cache",
+        "-D", "POWER_TESTS", "-framework", "IOKit", "-framework", "SystemConfiguration",
+        *sources, "-o", exe)
+    if xpc:
+        ident = BUNDLE_ID + ".Test"
+        run("codesign", "--force", "--timestamp=none", "--options", "runtime", "-s", "-", "-i", ident, exe)
+        run(exe, paired_requirement(exe, ident, [platform.machine()]))
+    else:
+        run(exe)
+
+
+def package_service(stage, app, version, build_number):
+    requirement = paired_requirement(app, BUNDLE_ID, ARCHS)
+    pairing = stage / "PairedClient.swift"
+    pairing.write_text('let pairedClientRequirement = #"' + requirement + '"#\n')
+    slices = []
+    for arch in ARCHS:
+        exe = stage / ("service-" + arch)
+        run("xcrun", "swiftc", "-swift-version", "5", "-sdk", SDK, "-target", arch + "-apple-macos" + VERSION,
+            "-O", "-whole-module-optimization", "-module-name", "BLEUnlockPower",
+            "-module-cache-path", BUILD / "module-cache", "-file-prefix-map", str(ROOT) + "=.",
+            "-framework", "IOKit", "-framework", "SystemConfiguration",
+            "BLEUnlock/PowerProtocol.swift", *sorted(Path("PowerService").glob("*.swift")), pairing, "-o", exe)
+        slices.append(exe)
+    root = stage / "root"
+    helper = root / "Library/PrivilegedHelperTools" / SERVICE
+    plist = root / "Library/LaunchDaemons" / (SERVICE + ".plist")
+    helper.parent.mkdir(parents=True)
+    plist.parent.mkdir(parents=True)
+    # Preserve the system directory's sticky bit on machines which use it.
+    installed = Path("/Library/PrivilegedHelperTools")
+    sticky = (installed.stat().st_mode & 0o1000) if installed.is_dir() else 0
+    helper.parent.chmod(0o755 | sticky)
+    run("xcrun", "lipo", "-create", *slices, "-output", helper)
+    helper.chmod(0o755)
+    run("codesign", "--force", "--timestamp=none", "--options", "runtime", "-s", "-", "-i", SERVICE, helper)
+    verify(helper)
+    plist.write_bytes(plistlib.dumps({
+        "Label": SERVICE, "ProgramArguments": ["/" + str(helper.relative_to(root))],
+        "AssociatedBundleIdentifiers": [BUNDLE_ID], "MachServices": {SERVICE: True},
+        "RunAtLoad": True, "KeepAlive": {"SuccessfulExit": False},
+        "ProcessType": "Background", "ExitTimeOut": 20
+    }))
+    plist.chmod(0o644)
+    run("plutil", "-lint", plist)
+    for script in ("preinstall", "postinstall"):
+        run("/bin/sh", "-n", Path("Installer") / script)
+    pkg = stage / ("BLEUnlock-Awake-Power-" + version + ".pkg")
+    run("pkgbuild", "--root", root, "--scripts", "Installer", "--ownership", "recommended",
+        "--identifier", SERVICE, "--version", str(build_number), "--install-location", "/", pkg)
+    unpacked = stage / "unpacked-pkg"
+    run("pkgutil", "--expand-full", pkg, unpacked)
+    payload = unpacked / "Payload"
+    expected = {helper.relative_to(root), plist.relative_to(root)}
+    if {p.relative_to(payload) for p in payload.rglob("*") if p.is_file()} != expected:
+        raise ValueError("Unexpected helper package contents")
+    for path in expected:
+        if (payload / path).read_bytes() != (root / path).read_bytes():
+            raise ValueError("Package verification failed: " + str(path))
+    verify(payload / helper.relative_to(root))
+    return pkg
+
+
+def save_artifact(path):
+    archive = path.replace(BUILD / path.name)
+    checksum = digest(archive.read_bytes()) + "  " + archive.name + "\n"
+    archive.with_suffix(archive.suffix + ".sha256").write_text(checksum)
+    print(checksum.strip())
+
+
 def package(stage):
     app = stage / APP
     contents = app / "Contents"
@@ -98,7 +195,7 @@ def package(stage):
     if "$(" in str(info):
         raise ValueError("Unresolved build setting")
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))
-    slices = [compile_swift(arch) for arch in ("arm64", "x86_64")]
+    slices = [compile_swift(arch) for arch in ARCHS]
     run("xcrun", "lipo", "-create", *slices, "-output", executables / "BLEUnlock")
     run("codesign", "--force", "--options", "runtime", "--timestamp=none", "--sign", "-", app)
     verify(app)
@@ -107,10 +204,9 @@ def package(stage):
     run("ditto", "-c", "-k", "--norsrc", "--noextattr", "--keepParent", app, packed)
     run("ditto", "-x", "-k", packed, stage / "verify")
     verify(stage / "verify" / APP)
-    packed.replace(archive)
-    checksum = digest(archive.read_bytes()) + "  " + archive.name + "\n"
-    archive.with_suffix(".zip.sha256").write_text(checksum)
-    print(checksum.strip())
+    pkg = package_service(stage, stage / "verify" / APP, info["CFBundleShortVersionString"], info["CFBundleVersion"])
+    save_artifact(packed)
+    save_artifact(pkg)
 
 
 if __name__ == "__main__":
@@ -121,4 +217,5 @@ if __name__ == "__main__":
         with TemporaryDirectory() as temp:
             package(Path(temp))
     else:
+        power_tests(xpc=args.mode == "smoke")
         run(compile_swift(platform.machine(), tests=True), args.mode)
