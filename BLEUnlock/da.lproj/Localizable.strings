@@ -36,3 +36,12 @@
 "use_screensaver_to_lock" = "Brug screensaver til at låse";
 "wake_on_proximity" = "Vågn op på nærhed";
 "wake_without_unlocking" = "Vågn op uden at låse op";
+"monitoring" = "Overvåger";
+"paused_status" = "På pause · Skærmen er tændt";
+"monitor_hint" = "Klik for at holde skærmen tændt. Højreklik for indstillinger.";
+"paused_hint" = "Klik for at fortsætte. Højreklik for indstillinger.";
+"pause_monitor" = "Sæt på pause og hold skærmen tændt";
+"resume_monitor" = "Genoptag overvågning";
+"awake_failed" = "Skærmen kan ikke holdes tændt. Overvågningen fortsætter.";
+"login_failed" = "Kunne ikke ændre loginemnet.";
+"setup_unlock" = "Indstil automatisk oplåsning…";

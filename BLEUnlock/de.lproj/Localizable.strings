@@ -36,3 +36,12 @@
 "use_screensaver_to_lock" = "Den Bildschirmschoner verwenden zum Sperren";
 "wake_on_proximity" = "Aufwachen bei Annäherung";
 "wake_without_unlocking" = "Aufwachen ohne Entsperren";
+"monitoring" = "Überwachung aktiv";
+"paused_status" = "Pausiert · Display bleibt an";
+"monitor_hint" = "Klicken zum Pausieren. Rechtsklick für Einstellungen.";
+"paused_hint" = "Klicken zum Fortsetzen. Rechtsklick für Einstellungen.";
+"pause_monitor" = "Pausieren und Display wach halten";
+"resume_monitor" = "Überwachung fortsetzen";
+"awake_failed" = "Display kann nicht wach gehalten werden. Überwachung läuft weiter.";
+"login_failed" = "Anmeldeobjekt konnte nicht geändert werden.";
+"setup_unlock" = "Automatisches Entsperren einrichten…";

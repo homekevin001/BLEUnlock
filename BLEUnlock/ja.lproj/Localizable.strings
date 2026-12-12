@@ -36,3 +36,12 @@
 "use_screensaver_to_lock" = "スクリーンセーバーでロック";
 "wake_on_proximity" = "画面スリープから復帰";
 "wake_without_unlocking" = "アンロックせずに画面復帰";
+"monitoring" = "監視中";
+"paused_status" = "一時停止中 · 画面を点灯";
+"monitor_hint" = "クリックで画面の点灯を維持、右クリックで設定";
+"paused_hint" = "クリックで監視を再開、右クリックで設定";
+"pause_monitor" = "監視を一時停止して画面を点灯したままにする";
+"resume_monitor" = "監視を再開";
+"awake_failed" = "画面の点灯を維持できません。監視を続けます。";
+"login_failed" = "ログイン項目を変更できません。";
+"setup_unlock" = "自動ロック解除の設定…";

@@ -36,3 +36,12 @@
 "use_screensaver_to_lock" = "Kilit ekranı için ekran kuruyucu kullan";
 "wake_on_proximity" = "Uyandırma yakınlığı";
 "wake_without_unlocking" = "Kilidi açmadan uyanın";
+"monitoring" = "İzleniyor";
+"paused_status" = "Duraklatıldı · Ekran açık";
+"monitor_hint" = "Ekranı açık tutmak için tıklayın. Ayarlar için sağ tıklayın.";
+"paused_hint" = "Sürdürmek için tıklayın. Ayarlar için sağ tıklayın.";
+"pause_monitor" = "Duraklat ve ekranı açık tut";
+"resume_monitor" = "İzlemeyi sürdür";
+"awake_failed" = "Ekran açık tutulamadı. İzleme sürüyor.";
+"login_failed" = "Giriş öğesi değiştirilemedi.";
+"setup_unlock" = "Otomatik kilit açmayı ayarla…";

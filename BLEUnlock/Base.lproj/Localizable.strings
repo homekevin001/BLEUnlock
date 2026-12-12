@@ -1,4 +1,4 @@
-"about" = "About BLEUnlock";
+"about" = "About BLEUnlock Awake";
 "bluetooth_power_warn" = "Bluetooth is turned off. For BLEUnlock to work, turn it on.";
 "cancel" = "Cancel";
 "closer" = "⬆Closer";
@@ -25,7 +25,7 @@
 "password_info" = "Your password will be securely stored in Keychain.";
 "password_not_set" = "Password is not set.";
 "pause_now_playing" = "Pause \"Now Playing\" while Locked";
-"quit" = "Quit BLEUnlock";
+"quit" = "Quit BLEUnlock Awake";
 "scanning" = "Scanning…";
 "seconds" = "seconds";
 "set_password" = "Set Password…";
@@ -36,3 +36,12 @@
 "use_screensaver_to_lock" = "Use Screensaver to Lock";
 "wake_on_proximity" = "Wake on Proximity";
 "wake_without_unlocking" = "Wake without Unlocking";
+"monitoring" = "Monitoring";
+"paused_status" = "Paused · Display stays awake";
+"monitor_hint" = "Click to keep the display awake. Right-click for settings.";
+"paused_hint" = "Monitoring paused. Click to resume. Right-click for settings.";
+"pause_monitor" = "Pause and keep display awake";
+"resume_monitor" = "Resume monitoring";
+"awake_failed" = "Could not keep the display awake. Monitoring is still active.";
+"login_failed" = "Could not change the login item.";
+"setup_unlock" = "Set up automatic unlock…";

@@ -1,0 +1,7 @@
+BLEUnlock Awake is an independent fork of BLEUnlock by Takeshi Sone and contributors.
+https://github.com/ts1/BLEUnlock
+Changes in 2026 include pause/resume, idle power management, menu behavior,
+localizations, preference migration, app identity, login registration and packaging.
+The original menu icons are based on Material Design icons by Google LLC,
+licensed under Apache License 2.0. The original Big Sur style app icon was
+contributed by Skyearn. The four compiled UI resources are from BLEUnlock 1.12.2.

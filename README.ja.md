@@ -1,3 +1,5 @@
+> この文書はオリジナル版の説明です。BLEUnlock Awake の操作・設定・ビルド手順は [README](README.md) をご覧ください。
+
 # BLEUnlock
 
 ![CI](https://github.com/ts1/BLEUnlock/workflows/CI/badge.svg)

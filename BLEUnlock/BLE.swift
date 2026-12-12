@@ -1,6 +1,9 @@
 import Foundation
 import CoreBluetooth
 import Accelerate
+import OSLog
+
+let statusLog = Logger(subsystem: "io.github.homekevin001.BLEUnlockAwake", category: "Session")
 
 let DeviceInformation = CBUUID(string:"180A")
 let ManufacturerName = CBUUID(string:"2A29")
@@ -127,6 +130,16 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     var proximityTimer : Timer?
     var signalTimer: Timer?
     var presence = false
+    private(set) var suspended = false
+    private var proximityConfirmed = false
+    private var lastSignal: TimeInterval?
+    private var epoch = 0
+
+    /// A countdown can be armed without authorizing any automatic unlock.
+    var mayUnlock: Bool {
+        guard !suspended, presence, proximityConfirmed, let stamp = lastSignal else { return false }
+        return ProcessInfo.processInfo.systemUptime - stamp < signalTimeout
+    }
     var lockRSSI = -80
     var unlockRSSI = -60
     var proximityTimeout = 5.0
@@ -141,25 +154,28 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     var connectionTimer : Timer? = nil
 
     func scanForPeripherals() {
-        guard !centralMgr.isScanning else { return }
+        guard !suspended, scanMode || monitoredUUID != nil,
+              let centralMgr, centralMgr.state == .poweredOn, !centralMgr.isScanning else { return }
         centralMgr.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
         //print("Start scanning")
     }
 
     func startScanning() {
+        guard !suspended else { return }
         scanMode = true
         scanForPeripherals()
     }
 
     func stopScanning() {
         scanMode = false
-        if activeModeTimer != nil {
-            centralMgr.stopScan()
+        if activeModeTimer != nil || monitoredUUID == nil || suspended {
+            centralMgr?.stopScan()
         }
     }
 
     func setPassiveMode(_ mode: Bool) {
         passiveMode = mode
+        guard !suspended else { return }
         if passiveMode {
             activeModeTimer?.invalidate()
             activeModeTimer = nil
@@ -171,24 +187,75 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func startMonitor(uuid: UUID) {
-        if let p = monitoredPeripheral {
-            centralMgr.cancelPeripheralConnection(p)
-        }
+        clearMonitor()
+        suspended = false
         monitoredUUID = uuid
-        proximityTimer?.invalidate()
-        resetSignalTimer()
         presence = true
-        monitoredPeripheral = nil
-        activeModeTimer?.invalidate()
-        activeModeTimer = nil
+        if centralMgr == nil || centralMgr.state == .poweredOn { resetSignalTimer() }
         scanForPeripherals()
+    }
+
+    private func clearMonitor() {
+        epoch &+= 1
+        for timer in [proximityTimer, signalTimer, activeModeTimer, connectionTimer] {
+            timer?.invalidate()
+        }
+        proximityTimer = nil
+        signalTimer = nil
+        activeModeTimer = nil
+        connectionTimer = nil
+        presence = false
+        proximityConfirmed = false
+        lastSignal = nil
+        lastReadAt = 0
+        latestRSSIs.removeAll()
+        if let peripheral = monitoredPeripheral {
+            peripheral.delegate = nil
+            centralMgr?.cancelPeripheralConnection(peripheral)
+        }
+        monitoredPeripheral = nil
+    }
+
+    func suspendMonitoring() {
+        suspended = true
+        scanMode = false
+        let previous = monitoredPeripheral
+        clearMonitor()
+        if centralMgr?.isScanning == true { centralMgr.stopScan() }
+        let stale = Array(devices.values)
+        devices.removeAll()
+        for device in stale {
+            device.scanTimer?.invalidate()
+            device.scanTimer = nil
+            if let peripheral = device.peripheral, peripheral !== previous {
+                peripheral.delegate = nil
+                centralMgr?.cancelPeripheralConnection(peripheral)
+            }
+            delegate?.removeDevice(device: device)
+        }
+    }
+
+    func resumeMonitoring() {
+        guard suspended else { return }
+        suspended = false
+        if let uuid = monitoredUUID { startMonitor(uuid: uuid) }
+    }
+
+    func requireNewSignal() {
+        proximityConfirmed = false
+        lastSignal = nil
     }
 
     func resetSignalTimer() {
         signalTimer?.invalidate()
-        signalTimer = Timer.scheduledTimer(withTimeInterval: signalTimeout, repeats: false, block: { _ in
+        let current = epoch
+        signalTimer = Timer.scheduledTimer(withTimeInterval: signalTimeout, repeats: false, block: { [weak self] _ in
+            guard let self, self.epoch == current, !self.suspended else { return }
+            self.requireNewSignal()
             print("Device is lost")
             self.delegate?.updateRSSI(rssi: nil, active: false)
+            self.proximityTimer?.invalidate()
+            self.proximityTimer = nil
             if self.presence {
                 self.presence = false
                 self.delegate?.updatePresence(presence: self.presence, reason: "lost")
@@ -202,25 +269,36 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         switch central.state {
         case .poweredOn:
-            print("Bluetooth powered on")
+            statusLog.notice("Bluetooth ready")
+            if !suspended, monitoredUUID != nil, signalTimer == nil { resetSignalTimer() }
             if activeModeTimer == nil {
                 scanForPeripherals()
             }
             powerWarn = false
         case .poweredOff:
-            print("Bluetooth powered off")
+            statusLog.notice("Bluetooth off")
             presence = false
+            requireNewSignal()
+            proximityTimer?.invalidate()
+            proximityTimer = nil
             signalTimer?.invalidate()
             signalTimer = nil
             if powerWarn {
                 powerWarn = false
                 delegate?.bluetoothPowerWarn()
             }
+        case .unauthorized, .unsupported:
+            statusLog.notice("Bluetooth unavailable or permission required")
+            requireNewSignal()
+            signalTimer?.invalidate()
+            signalTimer = nil
+            proximityTimer?.invalidate()
+            proximityTimer = nil
         default:
             break
         }
     }
-    
+
     func getEstimatedRSSI(rssi: Int) -> Int {
         if latestRSSIs.count >= latestN {
             latestRSSIs.removeFirst()
@@ -233,8 +311,11 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func updateMonitoredPeripheral(_ rssi: Int) {
-        // print(String(format: "rssi: %d", rssi))
-        if rssi >= (unlockRSSI == UNLOCK_DISABLED ? lockRSSI : unlockRSSI) && !presence {
+        guard !suspended, monitoredUUID != nil, (-127 ... -1).contains(rssi) else { return }
+        lastSignal = ProcessInfo.processInfo.systemUptime
+        let near = rssi >= (unlockRSSI == UNLOCK_DISABLED ? lockRSSI : unlockRSSI)
+        if near && (!presence || !proximityConfirmed) {
+            proximityConfirmed = true
             print("Device is close")
             presence = true
             delegate?.updatePresence(presence: presence, reason: "close")
@@ -251,7 +332,10 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                 proximityTimer = nil
             }
         } else if presence && proximityTimer == nil {
-            proximityTimer = Timer.scheduledTimer(withTimeInterval: proximityTimeout, repeats: false, block: { _ in
+            let current = epoch
+            proximityTimer = Timer.scheduledTimer(withTimeInterval: proximityTimeout, repeats: false, block: { [weak self] _ in
+                guard let self, self.epoch == current, !self.suspended else { return }
+                self.requireNewSignal()
                 print("Device is away")
                 self.presence = false
                 self.delegate?.updatePresence(presence: self.presence, reason: "away")
@@ -265,7 +349,8 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     func resetScanTimer(device: Device) {
         device.scanTimer?.invalidate()
-        device.scanTimer = Timer.scheduledTimer(withTimeInterval: signalTimeout, repeats: false, block: { _ in
+        device.scanTimer = Timer.scheduledTimer(withTimeInterval: signalTimeout, repeats: false, block: { [weak self, weak device] _ in
+            guard let self, let device, !self.suspended, self.devices[device.uuid] === device else { return }
             self.delegate?.removeDevice(device: device)
             if let p = device.peripheral {
                 self.centralMgr.cancelPeripheralConnection(p)
@@ -278,7 +363,7 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func connectMonitoredPeripheral() {
-        guard let p = monitoredPeripheral else { return }
+        guard !suspended, let p = monitoredPeripheral else { return }
 
         // Idk why but this works like a charm when 'didConnect' won't get called.
         // However, this generates warnings in the log.
@@ -304,7 +389,8 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                         advertisementData: [String : Any],
                         rssi RSSI: NSNumber)
     {
-        let rssi = RSSI.intValue > 0 ? 0 : RSSI.intValue
+        guard !suspended, (-127 ... -1).contains(RSSI.intValue) else { return }
+        let rssi = RSSI.intValue
         if let uuid = monitoredUUID {
             if peripheral.identifier.description == uuid.description {
                 if monitoredPeripheral == nil {
@@ -332,15 +418,14 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             let dev = devices[peripheral.identifier]
             var device: Device
             if (dev == nil) {
+                guard rssi >= thresholdRSSI else { return }
                 device = Device(uuid: peripheral.identifier)
-                if (rssi >= thresholdRSSI) {
-                    device.peripheral = peripheral
-                    device.rssi = rssi
-                    device.advData = advertisementData["kCBAdvDataManufacturerData"] as? Data
-                    devices[peripheral.identifier] = device
-                    central.connect(peripheral, options: nil)
-                    delegate?.newDevice(device: device)
-                }
+                device.peripheral = peripheral
+                device.rssi = rssi
+                device.advData = advertisementData["kCBAdvDataManufacturerData"] as? Data
+                devices[peripheral.identifier] = device
+                central.connect(peripheral, options: nil)
+                delegate?.newDevice(device: device)
             } else {
                 device = dev!
                 device.rssi = rssi
@@ -353,6 +438,10 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     func centralManager(_ central: CBCentralManager,
                         didConnect peripheral: CBPeripheral)
     {
+        guard !suspended, peripheral == monitoredPeripheral || devices[peripheral.identifier] != nil else {
+            central.cancelPeripheralConnection(peripheral)
+            return
+        }
         peripheral.delegate = self
         if scanMode {
             peripheral.discoverServices([DeviceInformation])
@@ -370,8 +459,9 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     //MARK:- CBPeripheralDelegate start
 
     func peripheral(_ peripheral: CBPeripheral, didReadRSSI RSSI: NSNumber, error: Error?) {
-        guard peripheral == monitoredPeripheral else { return }
-        let rssi = RSSI.intValue > 0 ? 0 : RSSI.intValue
+        guard !suspended, error == nil, peripheral == monitoredPeripheral,
+              (-127 ... -1).contains(RSSI.intValue) else { return }
+        let rssi = RSSI.intValue
         //print("readRSSI \(rssi)dBm")
         updateMonitoredPeripheral(rssi)
         lastReadAt = Date().timeIntervalSince1970
@@ -381,7 +471,9 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             if !scanMode {
                 centralMgr.stopScan()
             }
-            activeModeTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true, block: { _ in
+            let current = epoch
+            activeModeTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true, block: { [weak self] _ in
+                guard let self, !self.suspended, self.epoch == current else { return }
                 if Date().timeIntervalSince1970 > self.lastReadAt + 10 {
                     print("Falling back to passive mode")
                     self.centralMgr.cancelPeripheralConnection(peripheral)
@@ -400,6 +492,7 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     func peripheral(_ peripheral: CBPeripheral,
                     didDiscoverServices error: Error?) {
+        guard !suspended else { return }
         if let services = peripheral.services {
             for service in services {
                 if service.uuid == DeviceInformation {
@@ -413,6 +506,7 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                     didDiscoverCharacteristicsFor service: CBService,
                     error: Error?)
     {
+        guard !suspended else { return }
         if let chars = service.characteristics {
             for chara in chars {
                 if chara.uuid == ManufacturerName || chara.uuid == ModelName {
@@ -449,12 +543,13 @@ class BLE: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral,
                     didModifyServices invalidatedServices: [CBService])
     {
+        guard !suspended else { return }
         peripheral.discoverServices([DeviceInformation])
     }
     //MARK:CBPeripheralDelegate end -
 
-    override init() {
+    init(startBluetooth: Bool = true) {
         super.init()
-        centralMgr = CBCentralManager(delegate: self, queue: nil)
+        if startBluetooth { centralMgr = CBCentralManager(delegate: self, queue: nil) }
     }
 }

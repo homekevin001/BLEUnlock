@@ -1,4 +1,4 @@
-"about" = "关于BLEUnlock";
+"about" = "关于 BLEUnlock Awake";
 "bluetooth_power_warn" = "蓝牙已关闭。要使BLEUnlock正常工作，请将其打开。";
 "cancel" = "取消";
 "closer" = "⬆接近";
@@ -25,7 +25,7 @@
 "password_info" = "您的密码将安全地存储在钥匙串中。";
 "password_not_set" = "密码未设置。";
 "pause_now_playing" = "锁定时暂停\"播放中\"";
-"quit" = "退出BLEUnlock";
+"quit" = "退出 BLEUnlock Awake";
 "scanning" = "扫描中…";
 "seconds" = "秒钟";
 "set_password" = "设置密码…";
@@ -35,4 +35,13 @@
 "unlock_rssi" = "解锁 RSSI";
 "use_screensaver_to_lock" = "用屏保来锁定它";
 "wake_on_proximity" = "靠近唤醒";
-"wake_without_unlocking" = "唤醒时不需解锁";
+"wake_without_unlocking" = "唤醒后不自动解锁";
+"monitoring" = "监测中";
+"paused_status" = "已暂停 · 屏幕常亮";
+"monitor_hint" = "单击暂停并保持亮屏，右键打开菜单";
+"paused_hint" = "监测已暂停，屏幕常亮。单击恢复，右键打开菜单";
+"pause_monitor" = "暂停监测并保持亮屏";
+"resume_monitor" = "恢复监测";
+"awake_failed" = "无法保持亮屏，蓝牙监测仍在运行。";
+"login_failed" = "未能更改登录启动项。";
+"setup_unlock" = "设置自动解锁密码…";

@@ -6,10 +6,16 @@ func t(_ key: String) -> String {
     return NSLocalizedString(key, comment: "")
 }
 
+#if !SESSION_TESTS
 @NSApplicationMain
+#endif
 class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation, NSUserNotificationCenterDelegate, BLEDelegate {
     let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+    #if SESSION_TESTS
+    let ble = BLE(startBluetooth: false)
+    #else
     let ble = BLE()
+    #endif
     let mainMenu = NSMenu()
     let deviceMenu = NSMenu()
     let lockRSSIMenu = NSMenu()
@@ -31,8 +37,126 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     var inScreensaver = false
     var lastRSSI: Int? = nil
 
+    let awake = AwakeSession()
+    var setupItem: NSMenuItem?
+    var passwordItem: NSMenuItem?
+    var pauseItem: NSMenuItem?
+    var loginItem: NSMenuItem?
+    var retryWakeCount = 0
+    var pendingUnlock: Timer?
+    var consoleActive = true
+    private var presentingMenu = false
+    private var canPresent: Bool {
+        consoleActive && !systemSleep && !displaySleep && !inScreensaver &&
+        !isScreenLocked() && CGDisplayIsAsleep(CGMainDisplayID()) == 0
+    }
+
+    private func updateStatus() {
+        guard let button = statusItem.button else { return }
+        let imageName = connected || awake.paused ? "StatusBarConnected" : "StatusBarDisconnected"
+        button.image = NSImage(named: imageName)
+        // isEnabled must remain true so the second click always works.
+        button.appearsDisabled = awake.paused
+        let hint = t(awake.paused ? "paused_hint" : "monitor_hint")
+        let needsSetup = !awake.paused && setupItem?.isHidden == false
+        button.toolTip = needsSetup ? hint + "\n" + t("setup_unlock") : hint
+        button.setAccessibilityLabel("BLEUnlock Awake")
+        button.setAccessibilityHelp(hint)
+        button.setAccessibilityValue(awake.paused ? t("paused_status") : t("monitoring"))
+        pauseItem?.title = t(awake.paused ? "resume_monitor" : "pause_monitor")
+        if awake.paused {
+            monitorMenuItem?.title = t("paused_status")
+        } else if !connected {
+            monitorMenuItem?.title = t(ble.monitoredUUID == nil ? "device_not_set" : "not_detected")
+        }
+    }
+
+    @objc func statusClicked(_ button: NSStatusBarButton) {
+        guard !presentingMenu else { return }
+        let event = NSApp.currentEvent
+        switch AwakeSession.click(event?.type, control: event?.modifierFlags.contains(.control) == true) {
+        case .menu:
+            presentingMenu = true
+            defer { statusItem.menu = nil; presentingMenu = false }
+            statusItem.menu = mainMenu
+            button.performClick(nil)
+        case .toggle:
+            togglePause()
+        }
+    }
+
+    private func resetPendingActions() {
+        awake.invalidatePendingActions()
+        wakeTimer?.invalidate()
+        wakeTimer = nil
+        pendingUnlock?.invalidate()
+        pendingUnlock = nil
+        nowPlayingWasPlaying = false
+        if let un = userNotification {
+            NSUserNotificationCenter.default.removeScheduledNotification(un)
+            NSUserNotificationCenter.default.removeDeliveredNotification(un)
+            userNotification = nil
+        }
+    }
+
+    @objc func togglePause() {
+        if awake.paused {
+            finishPause()
+        } else {
+            guard awake.start() else {
+                errorModal(t("awake_failed"))
+                return
+            }
+            resetPendingActions()
+            ble.suspendMonitoring()
+            statusLog.notice("Monitoring paused, display assertion acquired")
+            connected = false
+            lastRSSI = nil
+            updateStatus()
+        }
+    }
+
+    private func finishPause(manual: Bool = false) {
+        guard ble.suspended else { return }
+        awake.stop()
+        resetPendingActions()
+        if manual { manualLock = true }
+        ble.resumeMonitoring()
+        statusLog.notice("Monitoring resumed, display assertion released")
+        updateStatus()
+    }
+
+    @objc func onScreenLock() {
+        if awake.paused { finishPause(manual: true) }
+    }
+
+    @objc func onConsoleResign() {
+        consoleActive = false
+        finishPause(manual: true)
+        resetPendingActions()
+        ble.requireNewSignal()
+    }
+
+    @objc func onConsoleActive() {
+        consoleActive = true
+    }
+
+    private func configureStatusButton() {
+        guard let button = statusItem.button else { return }
+        button.target = self
+        button.action = #selector(statusClicked(_:))
+        button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        awake.canKeepAwake = { [weak self] in self?.canPresent == true }
+        awake.didExpire = { [weak self] in self?.finishPause(manual: true) }
+        updateStatus()
+    }
+
+
     func menuWillOpen(_ menu: NSMenu) {
-        if menu == deviceMenu {
+        if menu == mainMenu {
+            loginItem?.state = SMAppService.mainApp.status == .enabled ? .on : .off
+            updateStatus()
+        } else if menu == deviceMenu {
             ble.startScanning()
         } else if menu == lockRSSIMenu {
             for item in menu.items {
@@ -70,6 +194,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.submenu === deviceMenu { return !awake.paused }
         if menuItem.menu == lockRSSIMenu {
             return menuItem.tag <= ble.unlockRSSI
         } else if menuItem.menu == unlockRSSIMenu {
@@ -117,18 +242,20 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     func updateRSSI(rssi: Int?, active: Bool) {
+        guard !awake.paused else { return }
         if let r = rssi {
             lastRSSI = r
             monitorMenuItem?.title = String(format:"%ddBm", r) + (active ? " (Active)" : "")
             if (!connected) {
                 connected = true
-                statusItem.button?.image = NSImage(named: "StatusBarConnected")
+                statusLog.notice("Selected device detected")
+                updateStatus()
             }
         } else {
             monitorMenuItem?.title = t("not_detected")
             if (connected) {
                 connected = false
-                statusItem.button?.image = NSImage(named: "StatusBarDisconnected")
+                updateStatus()
             }
         }
     }
@@ -139,7 +266,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
     func notifyUser(_ reason: String) {
         let un = NSUserNotification()
-        un.title = "BLEUnlock"
+        un.title = "BLEUnlock Awake"
         if reason == "lost" {
             un.subtitle = t("notification_lost_signal")
         } else if reason == "away" {
@@ -159,7 +286,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     func userNotificationCenter(_ center: NSUserNotificationCenter,
                                 didActivate notification: NSUserNotification) {
         if notification != userNotification {
-            NSWorkspace.shared.open(URL(string: "https://github.com/ts1/BLEUnlock/releases")!)
+            NSWorkspace.shared.open(URL(string: "https://github.com/homekevin001/BLEUnlock/releases")!)
             NSUserNotificationCenter.default.removeDeliveredNotification(notification)
         }
     }
@@ -179,9 +306,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
     func pauseNowPlaying() {
         guard prefs.bool(forKey: "pauseItunes") else { return }
+        let ticket = awake.generation
         MRMediaRemoteGetNowPlayingApplicationIsPlaying(
             DispatchQueue.main,
             { (playing) in
+                guard self.awake.accepts(ticket) else { return }
                 self.nowPlayingWasPlaying = playing
                 if self.nowPlayingWasPlaying {
                     print("pause")
@@ -194,8 +323,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     func playNowPlaying() {
         guard prefs.bool(forKey: "pauseItunes") else { return }
         if nowPlayingWasPlaying {
+            let ticket = awake.generation
             print("play")
             Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false, block: { _ in
+                guard self.awake.accepts(ticket) else { return }
                 MRMediaRemoteSendCommand(MRCommandPlay, nil)
                 self.nowPlayingWasPlaying = false
             })
@@ -217,23 +348,37 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     func updatePresence(presence: Bool, reason: String) {
+        guard !awake.paused, consoleActive, !systemSleep else { return }
         if presence {
             if ble.unlockRSSI != ble.UNLOCK_DISABLED {
                 if let un = userNotification {
                     NSUserNotificationCenter.default.removeDeliveredNotification(un)
                     userNotification = nil
                 }
-                if displaySleep && !systemSleep && prefs.bool(forKey: "wakeOnProximity") {
+                if !manualLock && ble.mayUnlock && displaySleep && prefs.bool(forKey: "wakeOnProximity") {
                     print("Waking display")
                     wakeDisplay()
-                    wakeTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true, block: { _ in
-                        print("Retrying waking display")
+                    wakeTimer?.invalidate()
+                    let ticket = awake.generation
+                    retryWakeCount = 0
+                    wakeTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true, block: { [weak self] timer in
+                        guard let self, self.awake.accepts(ticket), self.ble.mayUnlock,
+                              self.displaySleep, self.consoleActive, !self.systemSleep,
+                              !self.manualLock, self.retryWakeCount < 3 else {
+                            timer.invalidate()
+                            return
+                        }
+                        self.retryWakeCount += 1
                         wakeDisplay()
                     })
                 }
                 tryUnlockScreen()
             }
         } else {
+            pendingUnlock?.invalidate()
+            pendingUnlock = nil
+            wakeTimer?.invalidate()
+            wakeTimer = nil
             if (!isScreenLocked() && ble.lockRSSI != ble.LOCK_DISABLED) {
                 pauseNowPlaying()
                 lockOrSaveScreen()
@@ -254,6 +399,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             let pressEvent = CGEvent(keyboardEventSource: src, virtualKey: 49, keyDown: true)
             let len = offset + PER < uniCharCount ? PER : uniCharCount - offset
             let buffer = UnsafeMutablePointer<UniChar>.allocate(capacity: len)
+            defer { buffer.deallocate() }
             for i in 0..<len {
                 buffer[i] = string.utf16[strIndex]
                 strIndex = string.utf16.index(after: strIndex)
@@ -278,11 +424,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
     
     func tryUnlockScreen() {
-        guard !manualLock else { return }
-        guard ble.presence else { return }
+        guard !awake.paused, !manualLock, consoleActive, ble.mayUnlock,
+              pendingUnlock == nil else { return }
         guard ble.unlockRSSI != ble.UNLOCK_DISABLED else { return }
         guard !systemSleep else { return }
         guard !displaySleep else { return }
+
+        guard !prefs.bool(forKey: "wakeWithoutUnlocking"), AXIsProcessTrusted(),
+              isScreenLocked() || inScreensaver, hasPassword() else { return }
 
         if inScreensaver {
             // In screensaver, make sure Login panel is displayed
@@ -292,13 +441,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             CGEvent(keyboardEventSource: src, virtualKey: 0x35, keyDown: false)?.post(tap: .cghidEventTap)
         }
 
-        guard !self.prefs.bool(forKey: "wakeWithoutUnlocking") else { return }
-
-        Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false, block: { _ in
-            guard self.isScreenLocked() else { return }
-            guard let password = self.fetchPassword(warn: true) else { return }
+        let ticket = awake.generation
+        pendingUnlock = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: false, block: { [weak self] _ in
+            guard let self else { return }
+            self.pendingUnlock = nil
+            guard self.awake.accepts(ticket), self.ble.mayUnlock, self.consoleActive,
+                  !self.manualLock, !self.systemSleep, !self.displaySleep, self.isScreenLocked(),
+                  self.ble.unlockRSSI != self.ble.UNLOCK_DISABLED,
+                  !self.prefs.bool(forKey: "wakeWithoutUnlocking"),
+                  AXIsProcessTrusted() else { return }
+            guard let password = self.fetchPassword() else { return }
             
-            print("Entering password")
+            guard self.awake.accepts(ticket), self.ble.mayUnlock, self.isScreenLocked(),
+                  !self.manualLock, self.consoleActive else { return }
             self.unlockedAt = Date().timeIntervalSince1970
             self.fakeKeyStrokes(password)
             self.playNowPlaying()
@@ -318,6 +473,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     @objc func onDisplaySleep() {
         print("display sleep")
         displaySleep = true
+        finishPause(manual: true)
     }
 
     @objc func onSystemWake() {
@@ -333,6 +489,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     @objc func onSystemSleep() {
         print("system sleep")
         systemSleep = true
+        finishPause(manual: true)
+        resetPendingActions()
+        ble.requireNewSignal()
         // Set activation policy to regular, so the CBCentralManager can scan for peripherals
         // when the Bluetooth will become on again.
         // This enables Dock icon but the screen is off anyway.
@@ -340,8 +499,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     @objc func onUnlock() {
+        manualLock = false
+        guard !awake.paused else { return }
+        let ticket = awake.generation
         Timer.scheduledTimer(withTimeInterval: 2, repeats: false, block: { _ in
-            print("onUnlock")
+            guard self.awake.accepts(ticket) else { return }
             if Date().timeIntervalSince1970 >= self.unlockedAt + 10 {
                 if self.ble.unlockRSSI != self.ble.UNLOCK_DISABLED {
                     self.runScript("intruded")
@@ -349,15 +511,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
                 self.playNowPlaying()
             }
         })
-        manualLock = false
-        Timer.scheduledTimer(withTimeInterval: 2, repeats: false, block: { _ in
-            checkUpdate()
-        })
     }
 
     @objc func onScreensaverStart() {
         print("screensaver start")
         inScreensaver = true
+        finishPause(manual: true)
     }
 
     @objc func onScreensaverStop() {
@@ -366,6 +525,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     @objc func selectDevice(item: NSMenuItem) {
+        guard !awake.paused else { return }
         for (uuid, menuItem) in deviceDict {
             if menuItem == item {
                 monitorDevice(uuid: uuid)
@@ -379,20 +539,42 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
     func monitorDevice(uuid: UUID) {
         connected = false
-        statusItem.button?.image = NSImage(named: "StatusBarDisconnected")
-        monitorMenuItem?.title = t("not_detected")
+        resetPendingActions()
         ble.startMonitor(uuid: uuid)
+        updateStatus()
     }
 
     func errorModal(_ msg: String, info: String? = nil) {
         let alert = NSAlert()
         alert.messageText = msg
         alert.informativeText = info ?? ""
-        alert.window.title = "BLEUnlock"
+        alert.window.title = "BLEUnlock Awake"
         NSApp.activate(ignoringOtherApps: true)
         alert.runModal()
     }
     
+    private func showSetupItem() {
+        let entry = NSMenuItem(title: t("setup_unlock"), action: #selector(askPassword), keyEquivalent: "")
+        entry.target = self
+        passwordItem?.isHidden = true
+        mainMenu.insertItem(entry, at: 1)
+        setupItem = entry
+        updateStatus()
+    }
+
+    private func hasPassword() -> Bool {
+        let query: [String: Any] = [
+            String(kSecClass): kSecClassGenericPassword,
+            String(kSecAttrAccount): NSUserName(),
+            String(kSecAttrService): Bundle.main.bundleIdentifier!,
+            String(kSecReturnAttributes): true,
+            String(kSecMatchLimit): kSecMatchLimitOne,
+            String(kSecUseAuthenticationUI): kSecUseAuthenticationUIFail,
+        ]
+        var attributes: CFTypeRef?
+        return SecItemCopyMatching(query as CFDictionary, &attributes) == errSecSuccess
+    }
+
     func storePassword(_ password: String) {
         let pw = password.data(using: .utf8)!
         
@@ -400,11 +582,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             String(kSecClass): kSecClassGenericPassword,
             String(kSecAttrAccount): NSUserName(),
             String(kSecAttrService): Bundle.main.bundleIdentifier ?? "BLEUnlock",
-            String(kSecAttrLabel): "BLEUnlock",
+            String(kSecAttrLabel): "BLEUnlock Awake",
             String(kSecValueData): pw,
         ]
-        SecItemDelete(query as CFDictionary)
-        let status = SecItemAdd(query as CFDictionary, nil)
+        var status = SecItemAdd(query as CFDictionary, nil)
+        if status == errSecDuplicateItem {
+            let match = query.filter { $0.key != String(kSecValueData) && $0.key != String(kSecAttrLabel) }
+            status = SecItemUpdate(match as CFDictionary, [kSecValueData: pw] as CFDictionary)
+        }
         guard status == errSecSuccess else {
             let err = SecCopyErrorMessageString(status, nil)
             errorModal("Failed to store password to Keychain", info: err as String? ?? "Status \(status)")
@@ -439,7 +624,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             errorModal("Failed to convert password")
             return nil
         }
-        return String(data: data, encoding: .utf8)!
+        return String(data: data, encoding: .utf8)
     }
     
     @objc func askPassword() {
@@ -448,7 +633,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         msg.addButton(withTitle: t("cancel"))
         msg.messageText = t("enter_password")
         msg.informativeText = t("password_info")
-        msg.window.title = "BLEUnlock"
+        msg.window.title = "BLEUnlock Awake"
 
         let txt = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 20))
         msg.accessoryView = txt
@@ -458,7 +643,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         
         if (response == .alertFirstButtonReturn) {
             let pw = txt.stringValue
+            guard !pw.isEmpty else { return }
             storePassword(pw)
+            if hasPassword() {
+                setupItem?.isHidden = true
+                passwordItem?.isHidden = false
+                if !AXIsProcessTrusted() { checkAccessibility() }
+                updateStatus()
+            }
         }
     }
     
@@ -468,7 +660,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         msg.addButton(withTitle: t("cancel"))
         msg.messageText = t("enter_rssi_threshold")
         msg.informativeText = t("enter_rssi_threshold_info")
-        msg.window.title = "BLEUnlock"
+        msg.window.title = "BLEUnlock Awake"
         
         let txt = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 20))
         txt.placeholderString = String(ble.thresholdRSSI)
@@ -515,10 +707,26 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
 
     @objc func toggleLaunchAtLogin(_ menuItem: NSMenuItem) {
-        let launchAtLogin = !prefs.bool(forKey: "launchAtLogin")
-        prefs.set(launchAtLogin, forKey: "launchAtLogin")
-        menuItem.state = launchAtLogin ? .on : .off
-        SMLoginItemSetEnabled(Bundle.main.bundleIdentifier! + ".Launcher" as CFString, launchAtLogin)
+        setLoginEnabled(SMAppService.mainApp.status != .enabled)
+    }
+
+    private func setLoginEnabled(_ enabled: Bool) {
+        let service = SMAppService.mainApp
+        do {
+            if enabled && service.status != .enabled {
+                if service.status == .requiresApproval {
+                    SMAppService.openSystemSettingsLoginItems()
+                } else {
+                    try service.register()
+                }
+            } else if !enabled && service.status != .notRegistered {
+                try service.unregister()
+            }
+            prefs.set(service.status == .enabled, forKey: "launchAtLogin")
+        } catch {
+            errorModal(t("login_failed"), info: error.localizedDescription)
+        }
+        loginItem?.state = service.status == .enabled ? .on : .off
     }
 
     @objc func togglePauseNowPlaying(_ menuItem: NSMenuItem) {
@@ -554,7 +762,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
     @objc func lockNow() {
         guard !isScreenLocked() else { return }
+        finishPause(manual: true)
         manualLock = true
+        resetPendingActions()
         pauseNowPlaying()
         lockOrSaveScreen()
     }
@@ -578,6 +788,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         
         var item: NSMenuItem
 
+        pauseItem = mainMenu.addItem(withTitle: t("pause_monitor"), action: #selector(togglePause), keyEquivalent: "")
         item = mainMenu.addItem(withTitle: t("lock_now"), action: #selector(lockNow), keyEquivalent: "")
         mainMenu.addItem(NSMenuItem.separator())
 
@@ -643,13 +854,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
             item.state = .on
         }
         
-        mainMenu.addItem(withTitle: t("set_password"), action: #selector(askPassword), keyEquivalent: "")
+        passwordItem = mainMenu.addItem(withTitle: t("set_password"), action: #selector(askPassword), keyEquivalent: "")
 
         item = mainMenu.addItem(withTitle: t("passive_mode"), action: #selector(togglePassiveMode), keyEquivalent: "")
         item.state = prefs.bool(forKey: "passiveMode") ? .on : .off
         
         item = mainMenu.addItem(withTitle: t("launch_at_login"), action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
-        item.state = prefs.bool(forKey: "launchAtLogin") ? .on : .off
+        loginItem = item
+        item.state = SMAppService.mainApp.status == .enabled ? .on : .off
         
         mainMenu.addItem(withTitle: t("set_rssi_threshold"), action: #selector(setRSSIThreshold),
                          keyEquivalent: "")
@@ -658,32 +870,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         mainMenu.addItem(withTitle: t("about"), action: #selector(showAboutBox), keyEquivalent: "")
         mainMenu.addItem(NSMenuItem.separator())
         mainMenu.addItem(withTitle: t("quit"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
-        statusItem.menu = mainMenu
+        mainMenu.delegate = self
+        configureStatusButton()
     }
 
     func checkAccessibility() {
-        let key = kAXTrustedCheckOptionPrompt.takeRetainedValue() as String
-        if (!AXIsProcessTrustedWithOptions([key: true] as CFDictionary)) {
-            // Sometimes Prompt option above doesn't work.
-            // Actually trying to send key may open that dialog.
-            let src = CGEventSource(stateID: .hidSystemState)
-            // "Fn" key down and up
-            CGEvent(keyboardEventSource: src, virtualKey: 63, keyDown: true)?.post(tap: .cghidEventTap)
-            CGEvent(keyboardEventSource: src, virtualKey: 63, keyDown: false)?.post(tap: .cghidEventTap)
-        }
+        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
     }
 
     func applicationDidFinishLaunching(_ aNotification: Notification) {
-        if let button = statusItem.button {
-            button.image = NSImage(named: "StatusBarDisconnected")
-            constructMenu()
-        }
+        let launchOnLogin = migratePreferences()
+        constructMenu()
         ble.delegate = self
-        if let str = prefs.string(forKey: "device") {
-            if let uuid = UUID(uuidString: str) {
-                monitorDevice(uuid: uuid)
-            }
-        }
         let lockRSSI = prefs.integer(forKey: "lockRSSI")
         if lockRSSI != 0 {
             ble.lockRSSI = lockRSSI
@@ -707,23 +906,35 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         }
 
         NSUserNotificationCenter.default.delegate = self
+        if let str = prefs.string(forKey: "device"), let uuid = UUID(uuidString: str) {
+            monitorDevice(uuid: uuid)
+        }
 
-        let nc = NSWorkspace.shared.notificationCenter;
+        let nc = NSWorkspace.shared.notificationCenter
+        nc.addObserver(self, selector: #selector(onConsoleResign), name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+        nc.addObserver(self, selector: #selector(onConsoleActive), name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
         nc.addObserver(self, selector: #selector(onDisplaySleep), name: NSWorkspace.screensDidSleepNotification, object: nil)
         nc.addObserver(self, selector: #selector(onDisplayWake), name: NSWorkspace.screensDidWakeNotification, object: nil)
         nc.addObserver(self, selector: #selector(onSystemSleep), name: NSWorkspace.willSleepNotification, object: nil)
         nc.addObserver(self, selector: #selector(onSystemWake), name: NSWorkspace.didWakeNotification, object: nil)
 
         let dnc = DistributedNotificationCenter.default
+        dnc.addObserver(self, selector: #selector(onScreenLock), name: NSNotification.Name("com.apple.screenIsLocked"), object: nil)
         dnc.addObserver(self, selector: #selector(onUnlock), name: NSNotification.Name(rawValue: "com.apple.screenIsUnlocked"), object: nil)
         dnc.addObserver(self, selector: #selector(onScreensaverStart), name: NSNotification.Name(rawValue: "com.apple.screensaver.didstart"), object: nil)
         dnc.addObserver(self, selector: #selector(onScreensaverStop), name: NSNotification.Name(rawValue: "com.apple.screensaver.didstop"), object: nil)
 
-        if ble.unlockRSSI != ble.UNLOCK_DISABLED && !prefs.bool(forKey: "wakeWithoutUnlocking") && fetchPassword() == nil {
-            askPassword()
+        if launchOnLogin { setLoginEnabled(true) }
+        statusLog.notice("Menu ready")
+        if ble.unlockRSSI != ble.UNLOCK_DISABLED && !prefs.bool(forKey: "wakeWithoutUnlocking") {
+            if !AXIsProcessTrusted() { checkAccessibility() }
+            // Never read the old app's keychain item. Show a setup entry instead
+            // of presenting a password dialog on startup or on the lock screen.
+            if !hasPassword() {
+                statusLog.notice("Auto-unlock setup pending")
+                showSetupItem()
+            }
         }
-        checkAccessibility()
-        checkUpdate()
 
         // Hide dock icon.
         // This is required because we can't have LSUIElement set to true in Info.plist,
@@ -732,5 +943,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     }
     
     func applicationWillTerminate(_ aNotification: Notification) {
+        awake.stop()
+        resetPendingActions()
+        ble.suspendMonitoring()
     }
 }

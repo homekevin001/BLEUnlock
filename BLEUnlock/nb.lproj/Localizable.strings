@@ -36,3 +36,12 @@
 "use_screensaver_to_lock" = "Bruke skjermsparer til å låse";
 "wake_on_proximity" = "Vekk ved nærhet";
 "wake_without_unlocking" = "Våkne uten å låse opp";
+"monitoring" = "Overvåker";
+"paused_status" = "På pause · Skjermen er på";
+"monitor_hint" = "Klikk for å holde skjermen på. Høyreklikk for innstillinger.";
+"paused_hint" = "Klikk for å fortsette. Høyreklikk for innstillinger.";
+"pause_monitor" = "Sett på pause og hold skjermen på";
+"resume_monitor" = "Gjenoppta overvåking";
+"awake_failed" = "Kan ikke holde skjermen på. Overvåking fortsetter.";
+"login_failed" = "Kunne ikke endre påloggingsobjekt.";
+"setup_unlock" = "Konfigurer automatisk opplåsing…";

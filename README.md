@@ -1,232 +1,52 @@
-# BLEUnlock
+# BLEUnlock Awake
 
-## Please note that I don't distribute this app on the Mac App Store. You can find it here for free! 
+[下载 macOS 版](https://github.com/homekevin001/BLEUnlock/releases/latest) · [上游项目](https://github.com/ts1/BLEUnlock) · [原版选项说明](https://github.com/ts1/BLEUnlock#options)
 
-![CI](https://github.com/ts1/BLEUnlock/workflows/CI/badge.svg)
-![Github All Releases](https://img.shields.io/github/downloads/ts1/BLEUnlock/total.svg)
-[![Buy me a coffee](img/buymeacoffee.svg)](https://www.buymeacoffee.com/tsone)
+BLEUnlock Awake 是基于 [BLEUnlock 1.12.2](https://github.com/ts1/BLEUnlock/releases/tag/1.12.2) 的独立分支，保留原有菜单栏图标和蓝牙距离判断。需要临时常亮时，点一下图标就行。
 
-BLEUnlock is a small menu bar utility that locks and unlocks your Mac by proximity of your iPhone, Apple Watch, or any other Bluetooth Low Energy device.
+| 操作 | 结果 |
+| --- | --- |
+| 左键单击 | 图标变灰，暂停蓝牙监测、自动锁屏、靠近唤醒和自动解锁，保持屏幕常亮 |
+| 再单击 | 结束常亮，重新监测原设备。收到新的近距离信号后才允许自动解锁 |
+| 右键或按住 Control 单击 | 打开设备、距离、锁定延迟、登录启动等原有选项，菜单里也可以切换常亮 |
 
-This document is also available in [Japanese (日本語版はこちら)](README.ja.md).
+**灰色图标表示离开时不会自动锁屏。** 常亮没有倒计时。手动锁屏、显示器或系统睡眠、切换用户、进入屏保和退出应用都会结束这次常亮。重新启动默认监测。常亮期间仍可手动锁屏，合盖和系统强制执行的安全策略仍然有效。
 
-## Features
+## 首次使用
 
-- No iPhone app is required
-- Works with any BLE devices that periodically transmits signal from [static MAC address](#notes-on-mac-address)
-- Unlocks your Mac for you when the BLE device is near your Mac, without entering password
-- Locks your Mac when the BLE device is away from your Mac
-- Optionally runs your own script upon lock/unlock
-- Optionally wakes from display sleep
-- Optionally pauses and unpauses music/video playback when you're away and back
-- Password is securely stored in Keychain
+1. 退出原版并关闭其开机启动，避免两个应用同时管理锁屏。解压后把 `BLEUnlock Awake.app` 放入“应用程序”文件夹，打开后允许使用蓝牙。
+2. 右键点图标检查设备和信号。首次启动会读取原版的设备选择、延迟、距离等偏好。两版独立保存设置，不复制钥匙串内容、事件脚本或系统权限。若无法检测设备，请重新选择。
+3. 需要自动解锁时，在“系统设置 → 隐私与安全性 → 辅助功能”中允许新版，并在菜单中选择“设置自动解锁密码…”。只在本机应用窗口输入 Mac 登录密码。只用常亮或自动锁屏可以跳过密码设置。
+4. 通过“开机启动”设置登录后是否运行。需要切回原版时，先在新版关闭开机启动并退出，再启动原版。
 
-## Requirements
+### 安全和兼容性
 
-- A Mac with Bluetooth Low Energy support
-- macOS 10.13 (High Sierra) or later
-- iPhone 5s or newer, Apple Watch (all), or another BLE device that has [static MAC address](#notes-on-mac-address) and transmits signal periodically
+- 蓝牙信号强度只反映设备的大致距离，可能受遮挡、干扰等影响，无法验证使用者身份。设备留在电脑旁时，其他人也可能获得访问权限。敏感场合请停用自动解锁并手动锁屏。
+- 自动解锁沿用上游的钥匙串和辅助功能机制。部分系统版本可能限制锁屏登录窗口的自动输入。系统启动、FileVault 解密等场景仍需本人登录。
+- 常亮通过 IOKit 临时请求阻止空闲息屏和睡眠，在会话中定期更新用户活动。无需运行其他常亮工具，不更改系统电源偏好。长时间使用会增加耗电。
+- 支持 macOS 13 及以上，通用包包含 Apple Silicon 和 Intel。发布包采用本地 ad hoc 签名，未经 Apple 公证，下载的应用可能被 Gatekeeper 拦截。建议在本机构建并核对源码。系统更新或签名变化后可能需要重新授权。没有后台自动下载更新的功能。
 
-## Installation
+## 构建与测试
 
-### Using Homebrew Cask
-
-```
-brew install bleunlock
-```
-
-### Manual installation
-
-Download the zip file from [Releases](https://github.com/ts1/BLEUnlock/releases), unzip and move to the Applications folder.
-
-## Setting up
-
-On the first launch, it asks for the following permissions, which you must grant:
-
-Permission | Description
------------|---
-Bluetooth | Obviously, Bluetooth access is required. Choose *OK*.
-Accessibility | This is required to unlock the locked screen. Click *Open System Preferences*, click the lock icon on the bottom left to unlock, and turn on BLEUnlock.
-Keychain | (Not always asked) If asked, you have to choose **Always Allow** because it is required while the screen is locked.
-Notification | (Optional) BLEUnlock shows a message on the lock screen when it locks the screen. It is helpful to know if it's working properly. Additionally, to see the message on the lock screen, you need to set *Show previews* to *always* in the *Notification* preference pane. 
-
-> NOTE: The number of permissions required increases with each version of macOS, so if you are using an older OS, you may not be asked for one or more permissions.
-
-Then it asks your login password to unlock the lock screen.
-It will be stored safely in Keychain. 
-
-Finally, from the menu bar icon, select *Device*.
-It starts scanning nearby BLE devices.
-Select your device, and you're done!
-
-## Options
-
-Option | Description
--------|---
-Lock Screen Now | It locks the screen regardless of whether the BLE device is nearby or not; it will unlock once the BLE device moves away and then moves closer again. This is useful to ensure that the screen is locked before you leave your seat.
-Unlock RSSI | Bluetooth signal strength to unlock. Larger value indicates that the BLE device needs to be closer to the Mac to unlock. Choose *Disable* to disable unlocking.
-Lock RSSI | Bluetooth signal strength to lock. Smaller value indicates that the BLE device needs to be farther away from the Mac to lock. Choose *Disable* to disable locking.
-Delay to Lock | Duration of time before it locks the Mac when it detects that the BLE device is away. If the BLE device comes closer within that time, no lock will occur.
-No-Signal Timeout | Time between last signal reception and locking. If you experience frequent "Signal is lost" locking, increase this value.
-Wake on Proximity | Wakes up the display from sleep when the BLE device approaches while locking.
-Wake without Unlocking | BLEUnlock will not unlock the Mac when the display wakes up from sleep, whether automatically via "Wake on Proximity" or manually. This allows for compatibility with the macOS built-in unlock with Apple Watch feature (which can operate immediately after BLEUnlock wakes the screen), or if you just prefer the lock screen to appear more quickly but don't want it to auto-unlock.
-Pause "Now Playing" while Locked | On lock/unlock, BLEUnlock pauses/unpauses playback of music or video (including Apple Music, QuickTime Player and Spotify) that is controlled by *Now Playing* widget or the ⏯ key on the keyboard.
-Use Screensaver to Lock | If this option is set, BLEUnlock launches screensaver instead of locking. For this option to work properly, you need to set *Require password **immediately** after sleep or screen saver begins* option in *Security & Privacy* preference pane.
-Turn Off Screen on Lock | Turn off the display immediately when locking.
-Set Password... | If you changed your login password, use this.
-Passive Mode | By default it actively tries to connect to the BLE device and read the RSSI. Most of the time, the default is recommended and works stably. However, if you are using other Bluetooth things like keyboard, mouse, track pad or most notably Bluetooth Personal Hotspot, the default mode may interfere with each other. 2.4GHz WiFi may interfere as well. If you are experiencing instability of Bluetooth, turn on Passive Mode.
-Launch at Login | Launches BLEUnlock when you login.
-Set Minimum RSSI | Devices with RSSI below this value will not be displayed in the device scan list.
-
-## Troubleshooting
-
-### Can't find my device in the list
-
-If your BLE device is not from Apple, BLEUnlock may not able to find the device name.
-If that is the case, your device is displayed as a UUID (long hexadecimal numbers and hyphens).
-To identify the device, try moving the device closer to or farther away from the Mac and see if the RSSI (dB value) changes accordingly.
-
-If you don't see *any* device in the list, try resetting the Bluetooth module as described below.
-
-### It fails to unlock
-
-Make sure BLEUnlock is turned on in *System Preferences* > *Security & Privacy* > *Privacy* > *Accessibility*.
-If it is already on, try turning it off and on again.
-
-If it asks for permission to access its own password in Keychain, you must choose *Always Allow*, because it is needed while the screen is locked.
-
-### "Signal is lost" occurs frequently
-
-Increase *No-Signal Timeout*.
-Or try *Passive Mode*.
-
-### My Bluetooth keyboard, mouse, Personal Hotspot, or whatever Bluetooth, went nuts!
-
-Firstly, Shift + Option + Click the Bluetooth icon in the menubar or Control Center, then click *Reset the Bluetooth module*.
-
-In macOS 12 Monterey, this option is no longer available.
-Instead, type the command below in Terminal to reset the Bluetooth module:
-
-```
-sudo pkill bluetoothd
-```
-
-This command will ask your login password.
-
-If the problem persists, turn on *Passive Mode*.
-
-## Notes on MAC address
-
-Unlike classic Bluetooth, Bluetooth Low Energy devices can use *private* MAC address.
-That private address can be random, and can be changed from time to time.
-
-Recent smart devices, both iOS and Android, tend to use private addresses that change every 15 minutes or so. This is probably to prevent tracking.
-
-On the other hand, in order for BLEUnlock to track your device, its MAC address must be static.
-
-Fortunately, on Apple devices, if you are signed in with the same Apple ID as your Mac, the MAC address is resolved to the true (public) address.
-
-For other devices, including Android, the way to resolve the address is unknown.
-If your non-Apple device changes its MAC address over time, unfortunately BLEUnlock can't support it.
-
-To check if the MAC address is resolved correctly, compare the MAC address displayed in the *Device* scan list of BLEUnlock with the one that is displayed on your device.
-
-## Run script on lock/unlock
-
-On locking and unlocking, BLEUnlock runs a script located here:
-
-```
-~/Library/Application Scripts/jp.sone.BLEUnlock/event
-```
-
-An argument is passed depending on the type of event:
-
-|Event|Argument|
-|-----|--------|
-|Locked by BLEUnlock because of low RSSI|`away`|
-|Locked by BLEUnlock because of no signal|`lost`|
-|Unlocked by BLEUnlock|`unlocked`|
-|Unlocked manually|`intruded`|
-
-> NOTE: for `intruded` event works properly, you have to set *Require password **immediately** after sleep* in *Security & Privacy* preference pane.
-
-### Example
-
-Here is an example script which sends a LINE Notify message, with a photo of the person in front of the Mac when it is unlocked manually.
+在安装了 Swift 5.7 或更新版、macOS 13 或更新版 SDK 和 Python 3.9+ 的 Mac 上，从仓库根目录运行以下命令。发布包使用 Apple Command Line Tools 构建。
 
 ```sh
-#!/bin/bash
-
-set -eo pipefail
-
-LINE_TOKEN=xxxxx
-
-notify() {
-    local message=$1
-    local image=$2
-    if [ "$image" ]; then
-        img_arg="-F imageFile=@$image"
-    else
-        img_arg=""
-    fi
-    curl -X POST -H "Authorization: Bearer $LINE_TOKEN" -F "message=$message" \
-        $img_arg https://notify-api.line.me/api/notify
-}
-
-capture() {
-    open -Wa SnapshotUnlocker
-    ls -t /tmp/unlock-*.jpg | head -1
-}
-
-case $1 in
-    away)
-        notify "$(hostname -s) is locked by BLEUnlock because iPhone is away."
-        ;;
-    lost)
-        notify "$(hostname -s) is locked by BLEUnlock because signal is lost."
-        ;;
-    unlocked)
-        #notify "$(hostname -s) is unlocked by BLEUnlock."
-        ;;
-    intruded)
-        notify "$(hostname -s) is manually unlocked." $(capture)
-        ;;
-esac
+./build.py test
+./build.py package
+cd build
+shasum -a 256 -c BLEUnlock-Awake-*.zip.sha256
 ```
 
-`SnapshotUnlocker` is an .app created with Script Editor with this script:
+在有图形桌面的 Mac 上还可从仓库根目录运行 `./build.py smoke`。它使用独立的测试进程验证菜单、真实的电源请求、续期和释放，不启动蓝牙扫描，不读取密码，也不会真的锁屏。
 
-```
-do shell script "/usr/local/bin/ffmpeg -f avfoundation -r 30 -i 0 -frames:v 1 -y /tmp/unlock-$(date +%Y%m%d_%H%M%S).jpg"
-```
+构建脚本从源码编译可执行文件。图标、资源目录和两个界面文件取自校验过的原版资源。没有安装原版时会下载固定版本的上游发布包，核验整个 ZIP 和每个所用资源的 SHA-256 后再使用。包内不包含上游可执行文件或旧的启动助手。
 
-This app is required because BLEUnlock does not have Camera permission.
-Giving permission to this app resolves the problem.
+## English
 
-## Funding
+An independent fork of BLEUnlock for macOS. Click the menu bar icon to pause proximity actions and keep the display awake indefinitely. The icon dims. Click again to end the session and resume monitoring. Right-click or Control-click for settings. Locking the screen or sleeping ends the session.
 
-The annual Apple Developer Program fee is funded by donations.
+Quit the original app before running this version. Grant Bluetooth access and check your device selection. Automatic unlocking is optional and requires Accessibility access and a new Keychain entry entered locally in the app. Proximity alone cannot establish identity. While the icon is dim, walking away will **not** lock the Mac. The universal download is ad hoc signed and has not been notarized. To build locally with Command Line Tools, run `./build.py test` followed by `./build.py package`.
 
-If you like this app, I'd appreciate it if you could make a donation via [Buy Me a Coffee](https://www.buymeacoffee.com/tsone) or [PayPal Me](https://www.paypal.com/paypalme/my/profile) so I can keep up.
+## License and credits
 
-## Credits
-
-- [peiit](https://github.com/peiit): Chinese translation
-- [wenmin-wu](https://github.com/wenmin-wu): Minimum RSSI and moving average
-- [stephengroat](https://github.com/stephengroat): CI
-- [joeyhoer](https://github.com/joeyhoer): Homebrew Cask
-- [Skyearn](https://github.com/Skyearn): Big Sur style icon
-- [cyberclaus](https://github.com/cyberclaus): German, Swedish, Norwegian (Bokmål) and Danish localizations
-- [alonewolfx2](https://github.com/alonewolfx2): Turkish localization
-- [wernjie](https://github.com/wernjie): Wake without Unlocking
-- [tokfrans03](https://github.com/tokfrans03): Language fixes
-
-
-Icons are based on SVGs downloaded from materialdesignicons.com.
-They are originally designed by Google LLC and licensed under Apache License version 2.0.
-
-## License
-
-MIT
-
-Copyright © 2019-2022 Takeshi Sone.
+[MIT](LICENSE) · Original work © 2019–2022 Takeshi Sone and [contributors](https://github.com/ts1/BLEUnlock#credits). The menu icons are based on Material Design icons by Google LLC under [Apache 2.0](LICENSE-APACHE). See [NOTICE](NOTICE).

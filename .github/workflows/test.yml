@@ -1,13 +1,20 @@
-name: CI
+name: macOS checks
 
-on: [push]
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
 
 jobs:
   build:
-
-    runs-on: macOS-latest
-    
+    runs-on: macos-15
+    timeout-minutes: 15
     steps:
-    - uses: actions/checkout@master
-    - name: Start xcodebuild test
-      run: xcodebuild clean build -project BLEUnlock.xcodeproj -scheme BLEUnlock
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Test, package and verify both architectures
+        run: ./release
+      - name: Check archive digest
+        working-directory: build
+        run: shasum -a 256 -c BLEUnlock-Awake-*.zip.sha256
