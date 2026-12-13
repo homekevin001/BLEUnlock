@@ -40,6 +40,7 @@ final class AwakeSession {
 
     private let display: AwakeLease
     private let system: SystemLease
+    private let setCovered: (Bool) -> Void
     private(set) var paused = false
     private(set) var active = false
     private(set) var generation: UInt64 = 0
@@ -50,9 +51,11 @@ final class AwakeSession {
     var lidClosed: () -> Bool? = { LidMonitor.shared.closed }
     var didChange: (PowerStatus) -> Void = { _ in }
 
-    init(display: AwakeLease = DisplayLease(), system: SystemLease = PowerConnection()) {
+    init(display: AwakeLease = DisplayLease(), system: SystemLease = PowerConnection(),
+         setCovered: @escaping (Bool) -> Void = ClosedLidDisplay().setCovered) {
         self.display = display
         self.system = system
+        self.setCovered = setCovered
     }
 
     func accepts(_ ticket: UInt64) -> Bool { !paused && ticket == generation }
@@ -81,7 +84,9 @@ final class AwakeSession {
             guard let self, let timer, self.timer === timer else { return }
             if result == .ready {
                 self.active = true
-                self.didChange(.ready)
+                // The lid can close while waiting for the service.
+                self.refreshDisplay()
+                if self.active { self.didChange(.ready) }
             } else {
                 self.fail(result == .missing && self.active ? .expired : result)
             }
@@ -103,18 +108,18 @@ final class AwakeSession {
     func refreshDisplay() {
         guard paused else { return }
         guard let closed = lidClosed() else { fail(.unavailable); return }
-        // macOS handles panel blanking on lid close. Keep the existing
-        // assertion through that event. Never request display sleep or wake
-        // a closed, sleeping or locked display to resume the session.
-        if !canPresent() {
-            releaseDisplay()
-        } else if !closed && !holdingDisplay {
+        guard canPresent() else { releaseDisplay(); return }
+        // Keep the original assertion. Never wake a sleeping or locked
+        // display to draw the cover or acquire a new lease while closed.
+        if !closed && !holdingDisplay {
             guard display.acquire() else { fail(.unavailable); return }
             holdingDisplay = true
         }
+        setCovered(active && closed && holdingDisplay)
     }
 
     func releaseDisplay() {
+        setCovered(false)
         if holdingDisplay { display.release(); holdingDisplay = false }
     }
 

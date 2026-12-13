@@ -50,7 +50,8 @@ func sessionTests() {
     check(AwakeSession.click(.leftMouseUp, control: true) == .menu, "control click")
     let lease = TestLease()
     let system = TestSystem()
-    let session = AwakeSession(display: lease, system: system)
+    var covered = false
+    let session = AwakeSession(display: lease, system: system, setCovered: { covered = $0 })
     let ticket = session.generation
     var unlocked = false
     var closed: Bool? = false
@@ -72,24 +73,28 @@ func sessionTests() {
     session.start()
     session.start()
     check(session.active && lease.held == 1 && system.sessions == 1, "single lease")
+    check(!covered, "open lid leaves the desktop alone")
     check(!session.accepts(ticket) && !session.accepts(session.generation), "pause gate")
     session.heartbeat()
     check(system.renewals == 1 && session.paused, "renewed")
     closed = true
     session.refreshDisplay()
     check(lease.held == 1 && session.active && system.sessions == 1, "close retains existing idle assertion")
+    check(covered, "cover a closed active display")
     for _ in 0..<8 { session.heartbeat() }
+    check(covered, "cover persists on renewal")
     check(lease.held == 1 && system.renewals == 9, "renew without changing brightness or display lease")
     closed = false
     session.refreshDisplay()
     check(lease.held == 1 && system.sessions == 1, "reopen keeps the original session")
+    check(!covered, "remove the cover on reopen")
     closed = true
     unlocked = false
     session.heartbeat()
     check(lease.held == 0 && session.active, "release on explicit lock while closed")
     unlocked = true
     session.refreshDisplay()
-    check(lease.held == 0, "do not reacquire with lid closed")
+    check(lease.held == 0 && !covered, "do not reacquire or cover with lid closed after release")
     unlocked = false
     closed = false
     session.refreshDisplay()
@@ -97,7 +102,12 @@ func sessionTests() {
     unlocked = true
     session.refreshDisplay()
     check(lease.held == 1 && session.active && system.sessions == 1, "open and unlocked")
+    closed = true
+    session.refreshDisplay()
+    check(covered, "second close")
     system.report?(.heat)
+    check(!covered, "safety stop removes the cover")
+    closed = false
     check(!session.paused && result == .heat && lease.held == 0 && system.sessions == 0, "safety stop")
     for rejection in [PowerStatus.reserve, .busy, .unavailable, .missing] {
         system.next = rejection
@@ -107,6 +117,16 @@ func sessionTests() {
     system.next = nil
     session.start()
     check(!session.active && session.paused, "waiting for reply")
+    closed = true
+    session.refreshDisplay()
+    check(!covered, "no cover without service confirmation")
+    system.report?(.ready)
+    check(covered && session.active, "lid closed while waiting for service")
+    closed = nil
+    session.refreshDisplay()
+    check(!covered && !session.active && result == .unavailable, "remove on sensor loss")
+    closed = false
+    session.start()
     let old = system.report
     session.stop()
     session.start()
@@ -115,6 +135,14 @@ func sessionTests() {
     session.heartbeat()
     check(result == .expired && lease.held == 0 && !session.paused, "timeout")
     system.next = .ready
+    session.start()
+    closed = true
+    session.refreshDisplay()
+    check(covered, "close before stop")
+    session.stop()
+    session.refreshDisplay()
+    check(!covered && !session.paused, "stop and late lid event leave the screen clear")
+    closed = false
     for _ in 0..<100 {
         let old = session.generation
         session.start()
@@ -268,7 +296,16 @@ func smokeTest() {
     } else {
         print("No lid sensor detected on this machine")
     }
-    delegate.awake = AwakeSession(system: system)
+    // Never order a window over the user's desktop for synthetic lid tests.
+    if let screen = PanelCover.builtInScreen() {
+        let cover = PanelCover(screen: screen)
+        check(!cover.isVisible && cover.frame == screen.frame, "cover fits the entire panel")
+        check(cover.isOpaque && cover.backgroundColor == .black && !cover.hasShadow, "solid black")
+        check(!cover.canBecomeKey && !cover.canBecomeMain && cover.ignoresMouseEvents, "no input or focus")
+        check(!cover.isRestorable && cover.animationBehavior == .none, "no restoration or fade")
+    }
+    var covered = false
+    delegate.awake = AwakeSession(system: system, setCovered: { covered = $0 })
     var closed = false
     delegate.awake.lidClosed = { closed }
     delegate.constructMenu()
@@ -306,6 +343,7 @@ func smokeTest() {
     check(system.renewals == 1, "renewed system lease only")
     closed = true
     delegate.awake.refreshDisplay()
+    check(covered, "show on lid notification")
     let closedAssertions = powerAssertions()
     check(closedAssertions.count == 1 && closedAssertions[0].contains("PreventUserIdleDisplaySleep"),
           "close keeps the idle assertion")
@@ -313,11 +351,14 @@ func smokeTest() {
           "lid alone does not request a lock or trigger BLE actions")
     closed = false
     delegate.awake.refreshDisplay()
-    check(powerAssertions().count == 1 && !delegate.manualLock, "ordinary reopening")
+    check(powerAssertions().count == 1 && !delegate.manualLock && !covered, "ordinary reopening")
     closed = true
+    delegate.applicationDidChangeScreenParameters(Notification(name: NSApplication.didChangeScreenParametersNotification))
+    check(covered, "refresh cover after display changes")
     delegate.onScreenLock()
     check(powerAssertions().isEmpty && delegate.manualLock && delegate.awake.active,
           "manual lock still wins with lid closed")
+    check(!covered, "never cover the lock screen")
     delegate.onUnlock()
     check(powerAssertions().isEmpty, "unlock while closed does not wake panel")
     delegate.onDisplaySleep()

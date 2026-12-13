@@ -8,7 +8,7 @@
 | --- | --- |
 | 单击蓝牙图标 | 暂停距离监测、自动锁屏和自动解锁。系统确认防睡后显示药片图标 |
 | 开盖且未锁屏 | 阻止显示器因闲置熄灭，不模拟用户活动 |
-| 合盖 | 接电和电池都请求保持运行，内屏背光随合盖由 macOS 管理。应用保持原有防息屏请求，不主动触发显示器睡眠或锁屏 |
+| 合盖 | 接电和电池都请求保持运行，在仍启用且未镜像的内屏上显示纯黑画面，开盖撤除。应用不主动触发显示器睡眠或锁屏 |
 | 手动锁屏或启动屏保 | 尊重锁屏，后台仍可运行。重新开盖并手动解锁后继续常亮 |
 | 再单击 | 结束防睡，检查设置是否恢复。重新监测原设备，等待新信号 |
 | 右键或 Control 单击 | 打开原有设置菜单 |
@@ -28,9 +28,11 @@
 
 服务只接受前台用户启动的配对应用。在写入前先记录恢复标记，核对内核和 macOS 偏好服务中的状态，恢复后才删除标记。读取与 [pmset 相同的系统偏好](https://github.com/apple-oss-distributions/IOKitUser/blob/323ead896d04424f87184d8f6ff0cce811aab106/pwr_mgt.subproj/IOPMEnergyPrefs.c#L1604-L1618)，避免把延迟写入的 plist 文件当作实时状态。正常使用只在开始和结束写入。防睡失败时，原因显示在菜单和图标提示中，不会弹窗阻塞下一次单击。客户端每 25 秒确认存活，服务在会话或恢复期间每 10 秒检查保护条件，超过 90 秒未续期就尝试恢复。服务异常退出由 launchd 重启，开机也会检查上次遗留的标记。若服务被系统禁用或电源设置无法写入，仍可能需要手动恢复。
 
-背光行为取决于机型和系统。应用不写亮度、屏保或密码等待时间，也不会在药片模式下替用户解锁。系统自行锁屏或手动锁屏后仍需正常解锁。
+合盖时的纯黑画面只用于减少内屏发光。显示会话仍在运行，面板没有被要求断电。OLED 屏可通过纯黑画面熄灭对应像素，其他屏幕可能仍有背光。屏幕共享或远程桌面如果采集这块屏幕，也可能看到黑画面。外接屏、镜像屏和锁屏界面不加遮盖。开盖、结束会话或锁屏时会移除黑色窗口。
 
-实机验收需要分别在接电、仅电池且无外接屏时进行。开盖检查屏幕空闲行为，合盖至少两分钟，检查内屏状态、前台任务的时间记录和睡眠日志，再结束会话检查普通合盖睡眠。另测客户端退出、服务重启和供电切换。不要以图标或开关数值单独判定通过。
+应用不写亮度、屏保或密码等待时间，也不会在药片模式下替用户解锁。系统自行锁屏或手动锁屏后仍需正常解锁。
+
+实机验收需要分别在接电、仅电池且无外接屏时进行。开盖检查屏幕空闲行为，合盖至少两分钟，检查内屏状态、前台任务的时间记录和睡眠日志，再结束会话检查普通合盖睡眠。另测客户端退出、服务重启和供电切换。从完全合上的边缝观察实际光线。菜单图标、系统显示状态和机盖标志的亮度记录都不能单独证明内屏已暗。
 
 ## 蓝牙设置
 
@@ -63,7 +65,7 @@ shasum -a 256 -c BLEUnlock-Awake-*.zip.sha256 BLEUnlock-Awake-Power-*.pkg.sha256
 
 ## English
 
-This branch is a closed-lid candidate. Only test it on a ventilated surface. Never run the Mac in a bag. Install the matching Power package and app from the same build. Click once to pause Bluetooth and keep working on AC or battery. The tablet appears only after the system confirms the request. The display stays awake while open and unlocked. macOS controls the panel backlight on lid close. The desktop may remain unlocked. Lock manually before leaving the Mac. Click again to restore normal sleep and proximity monitoring.
+This branch is a closed-lid candidate. Only test it on a ventilated surface. Never run the Mac in a bag. Install the matching Power package and app from the same build. Click once to pause Bluetooth and keep working on AC or battery. The tablet appears only after the system confirms the request. The display stays awake while open and unlocked. While closed, a black window covers the active, non-mirrored built-in screen. The display session stays awake. Remote viewers capturing that display may also see black. Reopening the lid, locking or ending the session removes the window. The desktop may remain unlocked. Lock manually before leaving the Mac. Click again to restore normal sleep and proximity monitoring.
 
 This uses a global, persistent macOS setting. A narrowly scoped launch daemon checks the paired client, battery and thermal state, restores on disconnect, and checks for unfinished cleanup at boot. Stop the session before using manual sleep or uninstalling. The local build is ad hoc signed and has not been notarized. The stable 1.13.1 release remains display-only.
 

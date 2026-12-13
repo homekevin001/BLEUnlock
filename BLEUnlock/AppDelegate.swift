@@ -1006,6 +1006,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         NSApp.setActivationPolicy(.accessory)
     }
     
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        awake.refreshDisplay()
+    }
+
     func applicationWillTerminate(_ aNotification: Notification) {
         awake.stop()
         resetPendingActions()
