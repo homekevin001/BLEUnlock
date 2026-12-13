@@ -57,8 +57,6 @@ func sessionTests() {
     var result = PowerStatus.ready
     session.canPresent = { unlocked }
     session.lidClosed = { closed }
-    var sleepRequests = 0
-    session.sleepUndockedDisplay = { sleepRequests += 1; return true }
     session.didChange = { result = $0 }
     session.start()
     check(!session.paused && lease.held == 0, "locked display")
@@ -79,10 +77,20 @@ func sessionTests() {
     check(system.renewals == 1 && session.paused, "renewed")
     closed = true
     session.refreshDisplay()
-    check(lease.held == 0 && session.active && system.sessions == 1, "lid closes with screen still awake")
+    check(lease.held == 1 && session.active && system.sessions == 1, "close retains existing idle assertion")
+    for _ in 0..<8 { session.heartbeat() }
+    check(lease.held == 1 && system.renewals == 9, "renew without changing brightness or display lease")
+    closed = false
+    session.refreshDisplay()
+    check(lease.held == 1 && system.sessions == 1, "reopen keeps the original session")
+    closed = true
     unlocked = false
     session.heartbeat()
-    check(sleepRequests == 1, "one display-sleep request per close")
+    check(lease.held == 0 && session.active, "release on explicit lock while closed")
+    unlocked = true
+    session.refreshDisplay()
+    check(lease.held == 0, "do not reacquire with lid closed")
+    unlocked = false
     closed = false
     session.refreshDisplay()
     check(lease.held == 0 && session.active, "do not light the lock screen")
@@ -263,7 +271,6 @@ func smokeTest() {
     delegate.awake = AwakeSession(system: system)
     var closed = false
     delegate.awake.lidClosed = { closed }
-    delegate.awake.sleepUndockedDisplay = { true }
     delegate.constructMenu()
     let button = delegate.statusItem.button!
     verifySecondaryClick(app, delegate, button)
@@ -299,7 +306,20 @@ func smokeTest() {
     check(system.renewals == 1, "renewed system lease only")
     closed = true
     delegate.awake.refreshDisplay()
-    check(powerAssertions().isEmpty && delegate.awake.active, "close lid")
+    let closedAssertions = powerAssertions()
+    check(closedAssertions.count == 1 && closedAssertions[0].contains("PreventUserIdleDisplaySleep"),
+          "close keeps the idle assertion")
+    check(delegate.awake.active && delegate.ble.suspended && !delegate.manualLock,
+          "lid alone does not request a lock or trigger BLE actions")
+    closed = false
+    delegate.awake.refreshDisplay()
+    check(powerAssertions().count == 1 && !delegate.manualLock, "ordinary reopening")
+    closed = true
+    delegate.onScreenLock()
+    check(powerAssertions().isEmpty && delegate.manualLock && delegate.awake.active,
+          "manual lock still wins with lid closed")
+    delegate.onUnlock()
+    check(powerAssertions().isEmpty, "unlock while closed does not wake panel")
     delegate.onDisplaySleep()
     delegate.onDisplayWake()
     check(powerAssertions().isEmpty && delegate.awake.active, "closed lid even if external display wakes")

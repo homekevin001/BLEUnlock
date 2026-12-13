@@ -1,7 +1,7 @@
 import AppKit
 import IOKit.pwr_mgt
 
-/// This display-only request ends when the screen locks or the lid closes.
+/// This is an idle-sleep assertion, independent of the panel backlight.
 protocol AwakeLease: AnyObject {
     func acquire() -> Bool
     func release()
@@ -45,11 +45,9 @@ final class AwakeSession {
     private(set) var generation: UInt64 = 0
     private var timer: Timer?
     private var activity: NSObjectProtocol?
-    private var lit = false
+    private var holdingDisplay = false
     var canPresent: () -> Bool = { false }
     var lidClosed: () -> Bool? = { LidMonitor.shared.closed }
-    private var previouslyClosed = false
-    var sleepUndockedDisplay: () -> Bool = LidMonitor.sleepUndockedDisplay
     var didChange: (PowerStatus) -> Void = { _ in }
 
     init(display: AwakeLease = DisplayLease(), system: SystemLease = PowerConnection()) {
@@ -67,8 +65,7 @@ final class AwakeSession {
             didChange(.unavailable)
             return
         }
-        lit = true
-        previouslyClosed = false
+        holdingDisplay = true
         invalidatePendingActions()
         paused = true
         // Prevent App Nap from coalescing the client watchdog when the Mac
@@ -106,19 +103,19 @@ final class AwakeSession {
     func refreshDisplay() {
         guard paused else { return }
         guard let closed = lidClosed() else { fail(.unavailable); return }
-        let justClosed = closed && !previouslyClosed
-        previouslyClosed = closed
-        if closed || !canPresent() {
-            dim()
-            if justClosed && !sleepUndockedDisplay() { fail(.unavailable) }
-        } else if !lit {
+        // macOS handles panel blanking on lid close. Keep the existing
+        // assertion through that event. Never request display sleep or wake
+        // a closed, sleeping or locked display to resume the session.
+        if !canPresent() {
+            releaseDisplay()
+        } else if !closed && !holdingDisplay {
             guard display.acquire() else { fail(.unavailable); return }
-            lit = true
+            holdingDisplay = true
         }
     }
 
-    func dim() {
-        if lit { display.release(); lit = false }
+    func releaseDisplay() {
+        if holdingDisplay { display.release(); holdingDisplay = false }
     }
 
     func stop(confirmed: ((Bool) -> Void)? = nil) {
@@ -129,7 +126,7 @@ final class AwakeSession {
         active = false
         timer?.invalidate()
         timer = nil
-        dim()
+        releaseDisplay()
         system.end(wasActive ? confirmed : nil)
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
         activity = nil

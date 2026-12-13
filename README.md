@@ -8,12 +8,12 @@
 | --- | --- |
 | 单击蓝牙图标 | 暂停距离监测、自动锁屏和自动解锁。系统确认防睡后显示药片图标 |
 | 开盖且未锁屏 | 阻止显示器因闲置熄灭，不模拟用户活动 |
-| 合盖 | 接电和电池都请求保持运行。无外接显示器时主动请求关屏一次。外接显示器由 macOS 管理 |
+| 合盖 | 接电和电池都请求保持运行，内屏背光随合盖由 macOS 管理。应用保持原有防息屏请求，不主动触发显示器睡眠或锁屏 |
 | 手动锁屏或启动屏保 | 尊重锁屏，后台仍可运行。重新开盖并手动解锁后继续常亮 |
 | 再单击 | 结束防睡，检查设置是否恢复。重新监测原设备，等待新信号 |
 | 右键或 Control 单击 | 打开原有设置菜单 |
 
-**不要在包内或通风受阻的地方运行。** 按 [Apple 的通风要求](https://support.apple.com/zh-cn/102336) 在平稳、通风良好的表面使用。合盖前按 Control-Command-Q 手动锁屏，药片亮起期间走开不会触发蓝牙锁屏。开关没有固定倒计时。电量不高于 20%、系统报告严重或危急热状态、切换用户、系统实际睡眠、退出或失联都会触发恢复。恢复电源设置不保证立即入睡，也无法保证网络或具体任务持续可用。
+**不要在包内或通风受阻的地方运行。** 按 [Apple 的通风要求](https://support.apple.com/zh-cn/102336) 在平稳、通风良好的表面使用。**药片亮起时，合盖后可能直接回到已解锁的桌面。** 离开电脑前请按 Control-Command-Q 手动锁屏。开关没有固定倒计时。电量不高于 20%、系统报告严重或危急热状态、切换用户、系统实际睡眠、退出或失联都会触发恢复。恢复电源设置不保证立即入睡，也无法保证网络或具体任务持续可用。
 
 ## 合盖运行候选版
 
@@ -27,6 +27,8 @@
 普通的 [显示器防息屏请求](https://github.com/apple-oss-distributions/IOKitUser/blob/323ead896d04424f87184d8f6ff0cce811aab106/pwr_mgt.subproj/IOPMLib.h#L295-L314) 不能覆盖合盖。系统服务调用 `pmset -a disablesleep`，这是 [不区分电源的全机偏好](https://github.com/apple-oss-distributions/PowerManagement/blob/d415e45501842834a280930c3eed9186544a67f0/pmset/pmset.m#L5105-L5109)。此开关会持久化，且不属于有稳定兼容承诺的公开应用接口。若启用前已有其他工具关闭睡眠，本应用拒绝接管。运行时不要再开启其他同类工具，多个程序对同一布尔值的写入无法区分归属。
 
 服务只接受前台用户启动的配对应用。在写入前先记录恢复标记，核对内核和 macOS 偏好服务中的状态，恢复后才删除标记。读取与 [pmset 相同的系统偏好](https://github.com/apple-oss-distributions/IOKitUser/blob/323ead896d04424f87184d8f6ff0cce811aab106/pwr_mgt.subproj/IOPMEnergyPrefs.c#L1604-L1618)，避免把延迟写入的 plist 文件当作实时状态。正常使用只在开始和结束写入。防睡失败时，原因显示在菜单和图标提示中，不会弹窗阻塞下一次单击。客户端每 25 秒确认存活，服务在会话或恢复期间每 10 秒检查保护条件，超过 90 秒未续期就尝试恢复。服务异常退出由 launchd 重启，开机也会检查上次遗留的标记。若服务被系统禁用或电源设置无法写入，仍可能需要手动恢复。
+
+背光行为取决于机型和系统。应用不写亮度、屏保或密码等待时间，也不会在药片模式下替用户解锁。系统自行锁屏或手动锁屏后仍需正常解锁。
 
 实机验收需要分别在接电、仅电池且无外接屏时进行。开盖检查屏幕空闲行为，合盖至少两分钟，检查内屏状态、前台任务的时间记录和睡眠日志，再结束会话检查普通合盖睡眠。另测客户端退出、服务重启和供电切换。不要以图标或开关数值单独判定通过。
 
@@ -61,7 +63,7 @@ shasum -a 256 -c BLEUnlock-Awake-*.zip.sha256 BLEUnlock-Awake-Power-*.pkg.sha256
 
 ## English
 
-This branch is a closed-lid candidate. Only test it on a ventilated surface. Never run the Mac in a bag. Install the matching Power package and app from the same build. Click once to pause Bluetooth and keep working on AC or battery. The tablet appears only after the system confirms the request. The display stays awake while open and unlocked. Closing an undocked Mac requests display sleep. Lock manually before closing the lid. Click again to restore normal sleep and proximity monitoring.
+This branch is a closed-lid candidate. Only test it on a ventilated surface. Never run the Mac in a bag. Install the matching Power package and app from the same build. Click once to pause Bluetooth and keep working on AC or battery. The tablet appears only after the system confirms the request. The display stays awake while open and unlocked. macOS controls the panel backlight on lid close. The desktop may remain unlocked. Lock manually before leaving the Mac. Click again to restore normal sleep and proximity monitoring.
 
 This uses a global, persistent macOS setting. A narrowly scoped launch daemon checks the paired client, battery and thermal state, restores on disconnect, and checks for unfinished cleanup at boot. Stop the session before using manual sleep or uninstalling. The local build is ad hoc signed and has not been notarized. The stable 1.13.1 release remains display-only.
 

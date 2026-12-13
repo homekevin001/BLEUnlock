@@ -182,7 +182,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     @objc func onScreenLock() {
         if awake.paused {
             manualLock = true
-            awake.dim()
+            awake.releaseDisplay()
         }
     }
 
@@ -532,7 +532,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     @objc func onDisplaySleep() {
         print("display sleep")
         displaySleep = true
-        awake.dim()
+        awake.releaseDisplay()
     }
 
     @objc func onSystemWake() {
@@ -576,7 +576,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     @objc func onScreensaverStart() {
         print("screensaver start")
         inScreensaver = true
-        awake.dim()
+        awake.releaseDisplay()
     }
 
     @objc func onScreensaverStop() {
@@ -823,7 +823,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
 
     @objc func lockNow() {
         guard !isScreenLocked() else { return }
-        awake.dim()
+        awake.releaseDisplay()
         manualLock = true
         resetPendingActions()
         pauseNowPlaying()

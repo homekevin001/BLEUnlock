@@ -39,7 +39,7 @@
 "monitoring" = "Überwachung aktiv";
 "paused_status" = "Pausiert · Mac bleibt wach";
 "monitor_hint" = "Klicken, um bei geschlossenem Deckel weiterzuarbeiten. Rechtsklick für Einstellungen.";
-"paused_hint" = "Überwachung pausiert. Für Belüftung sorgen. Nicht in der Tasche verwenden. Klicken zum Fortsetzen.";
+"paused_hint" = "Überwachung pausiert. Der Mac kann zugeklappt entsperrt bleiben. Gut belüften und nicht in der Tasche verwenden. Klicken zum Fortsetzen.";
 "pause_monitor" = "Pausieren und Mac auch zugeklappt wach halten";
 "resume_monitor" = "Überwachung fortsetzen";
 "awake_failed" = "Display oder Energiezustand unbekannt. Überwachung aktiv.";

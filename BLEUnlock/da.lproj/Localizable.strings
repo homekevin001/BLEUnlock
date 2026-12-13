@@ -39,7 +39,7 @@
 "monitoring" = "Overvåger";
 "paused_status" = "På pause · Mac holdes vågen";
 "monitor_hint" = "Klik for at holde Mac vågen med lukket låg. Højreklik for indstillinger.";
-"paused_hint" = "Overvågning på pause. Sørg for udluftning. Må ikke bruges i en taske. Klik for at fortsætte.";
+"paused_hint" = "Overvågning på pause. Mac kan forblive ulåst med lukket låg. Hold den ventileret og ude af tasken. Klik for at fortsætte.";
 "pause_monitor" = "Sæt på pause og hold Mac vågen med lukket låg";
 "resume_monitor" = "Genoptag overvågning";
 "awake_failed" = "Ukendt strøm- eller skærmstatus. Overvågning genoptaget.";

@@ -39,7 +39,7 @@
 "monitoring" = "Övervakar";
 "paused_status" = "Pausad · Mac hålls vaken";
 "monitor_hint" = "Klicka för att hålla Mac vaken med stängt lock. Högerklicka för inställningar.";
-"paused_hint" = "Övervakning pausad. Se till att luften cirkulerar. Använd inte i väska. Klicka för att fortsätta.";
+"paused_hint" = "Övervakning pausad. Mac kan förbli olåst när locket stängs. Se till att luften cirkulerar. Använd inte i väska. Klicka för att fortsätta.";
 "pause_monitor" = "Pausa och håll Mac vaken med stängt lock";
 "resume_monitor" = "Återuppta övervakning";
 "awake_failed" = "Okänd ström- eller skärmstatus. Övervakning återupptagen.";

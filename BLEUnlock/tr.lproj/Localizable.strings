@@ -39,7 +39,7 @@
 "monitoring" = "İzleniyor";
 "paused_status" = "Duraklatıldı · Mac uyanık";
 "monitor_hint" = "Kapak kapalıyken çalışmak için tıklayın. Ayarlar için sağ tıklayın.";
-"paused_hint" = "İzleme duraklatıldı. Hava akışını sağlayın, çantada kullanmayın. Sürdürmek için tıklayın.";
+"paused_hint" = "İzleme duraklatıldı. Kapak kapandığında Mac kilitlenmeyebilir. Hava akışını sağlayın, çantada kullanmayın. Sürdürmek için tıklayın.";
 "pause_monitor" = "İzlemeyi duraklat ve kapak kapalıyken uyanık tut";
 "resume_monitor" = "İzlemeyi sürdür";
 "awake_failed" = "Güç veya ekran durumu bilinmiyor. İzleme sürüyor.";

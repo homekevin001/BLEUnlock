@@ -1,5 +1,4 @@
 import IOKit
-import CoreGraphics
 import Foundation
 
 /// Listen to the documented root-domain clamshell message on the main
@@ -24,22 +23,6 @@ final class LidMonitor {
         guard notification != 0 else { return nil }
         return IORegistryEntryCreateCFProperty(domain, "AppleClamshellState" as CFString,
                                                kCFAllocatorDefault, 0)?.takeRetainedValue() as? Bool
-    }
-
-    /// The global sleep switch can leave the panel lit on some Macs.
-    /// displaysleepnow affects *all* monitors, so leave docked Macs alone.
-    static func sleepUndockedDisplay() -> Bool {
-        var count: UInt32 = 0
-        guard CGGetOnlineDisplayList(0, nil, &count) == .success else { return false }
-        if count == 0 { return true }
-        var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        guard CGGetOnlineDisplayList(count, &displays, &count) == .success else { return false }
-        guard displays.prefix(Int(count)).allSatisfy({ CGDisplayIsBuiltin($0) != 0 }) else { return true }
-        guard shared.closed == true else { return true }
-        do {
-            try Process.run(URL(fileURLWithPath: "/usr/bin/pmset"), arguments: ["displaysleepnow"])
-            return true
-        } catch { return false }
     }
 
     deinit {
