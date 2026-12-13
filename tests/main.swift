@@ -275,11 +275,20 @@ func smokeTest() {
     check(button.target === delegate && button.action == #selector(AppDelegate.statusClicked(_:)),
           "status item still bound after menu dismissal")
     check(powerAssertions().isEmpty, "clean baseline")
+    system.next = .unavailable
+    button.performClick(nil)
+    check(!delegate.awake.paused && !delegate.ble.suspended, "monitoring after failed start")
+    check(app.modalWindow == nil && button.toolTip == t("awake_failed"), "no modal on failure")
+    check(delegate.mainMenu.items.contains { !$0.isHidden && $0.title == t("awake_failed") },
+          "power message in menu")
+    system.next = .ready
     button.performClick(nil)
     check(delegate.ble.suspended && !button.appearsDisabled && button.isEnabled, "full contrast and clickable")
     check(button.image === AppDelegate.awakeIcon && button.image?.isTemplate == true, "template tablet")
     check(button.image?.size == NSSize(width: 16, height: 16) && button.title.isEmpty, "icon only")
     check(button.toolTip == t("paused_hint"), "awake tooltip")
+    check(!delegate.mainMenu.items.contains { !$0.isHidden && $0.title == t("awake_failed") },
+          "next click clears the previous failure")
     verifyTabletMask()
     check(powerAssertions().contains { $0.contains("PreventUserIdleDisplaySleep") }, "real display assertion")
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 28))

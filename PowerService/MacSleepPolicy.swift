@@ -11,21 +11,20 @@ final class MacSleepPolicy: SleepPolicy {
     func claim() -> Bool { mkdir(marker, 0o700) == 0 }
     func clearClaim() -> Bool { rmdir(marker) == 0 || errno == ENOENT }
 
-    /// A settings write is not finished until powerd and the persisted preference agree.
+    /// Read the same CFPreferences domain as pmset. A raw plist may be
+    /// seconds behind a committed preference while cfprefsd coalesces writes.
     var sleepDisabled: Bool? {
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
         guard service != IO_OBJECT_NULL else { return nil }
         defer { IOObjectRelease(service) }
-        let plist = URL(fileURLWithPath: "/Library/Preferences/com.apple.PowerManagement.plist")
-        guard let value = IORegistryEntryCreateCFProperty(service, "SleepDisabled" as CFString,
-                                                          kCFAllocatorDefault, 0)?.takeRetainedValue() as? Bool,
-              let data = try? Data(contentsOf: plist),
-              let settings = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
-        else { return nil }
-        let system = settings["SystemPowerSettings"] as? [String: Any]
-        if let stored = system?["SleepDisabled"], !(stored is Bool) { return nil }
-        let saved = (system?["SleepDisabled"] as? Bool) ?? false
-        return value == saved ? value : nil
+        guard let kernel = IORegistryEntryCreateCFProperty(service, "SleepDisabled" as CFString,
+                                                           kCFAllocatorDefault, 0)?.takeRetainedValue() as? Bool,
+              let settings = CFPreferencesCopyValue("SystemPowerSettings" as CFString,
+                                                    "com.apple.PowerManagement" as CFString,
+                                                    kCFPreferencesAnyUser, kCFPreferencesCurrentHost) as? [String: Any],
+              let preference = settings["SleepDisabled"] as? Bool,
+              kernel == preference else { return nil }
+        return kernel
     }
 
     func setDisabled(_ value: Bool) -> Bool {

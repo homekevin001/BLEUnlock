@@ -45,6 +45,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
     var setupItem: NSMenuItem?
     var passwordItem: NSMenuItem?
     var pauseItem: NSMenuItem?
+    private let powerIssue = NSMenuItem()
     var loginItem: NSMenuItem?
     var retryWakeCount = 0
     var pendingUnlock: Timer?
@@ -77,7 +78,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         let imageName = connected ? "StatusBarConnected" : "StatusBarDisconnected"
         button.image = awake.active ? Self.awakeIcon : NSImage(named: imageName)
         let pending = awake.paused && !awake.active
-        let hint = t(pending ? "power_starting" : awake.active ? "paused_hint" : "monitor_hint")
+        let hint = powerIssue.isHidden
+            ? t(pending ? "power_starting" : awake.active ? "paused_hint" : "monitor_hint")
+            : powerIssue.title
         let state = t(pending ? "power_starting" : awake.active ? "paused_status" : "monitoring")
         let needsSetup = !awake.paused && setupItem?.isHidden == false
         button.toolTip = needsSetup ? hint + "\n" + t("setup_unlock") : hint
@@ -120,12 +123,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         }
     }
 
+    // A modal alert inside the XPC reply can block the next reply on the
+    // main queue. Keep the last failure in the menu until the next attempt.
+    private func showPowerIssue(_ key: String) {
+        powerIssue.title = t(key)
+        powerIssue.isHidden = false
+        updateStatus()
+    }
+
     @objc func togglePause() {
+        powerIssue.isHidden = true
         if awake.paused {
             finishPause(confirmed: { [weak self] restored in
                 guard let self, !restored, !self.awake.paused else { return }
                 statusLog.error("Sleep restoration not confirmed")
-                if self.canPresent { self.errorModal(t("power_recovery")) }
+                self.showPowerIssue("power_recovery")
             })
         } else {
             resetPendingActions()
@@ -154,7 +166,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         statusLog.error("Awake session ended: \(key, privacy: .public)")
         let visible = canPresent && awake.lidClosed() != true
         finishPause(manual: !visible)
-        if visible { errorModal(t(key)) }
+        showPowerIssue(key)
     }
 
     private func finishPause(manual: Bool = false, confirmed: ((Bool) -> Void)? = nil) {
@@ -837,6 +849,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemVa
         
         var item: NSMenuItem
 
+        powerIssue.isHidden = true
+        powerIssue.isEnabled = false
+        mainMenu.addItem(powerIssue)
         pauseItem = mainMenu.addItem(withTitle: t("pause_monitor"), action: #selector(togglePause), keyEquivalent: "")
         item = mainMenu.addItem(withTitle: t("lock_now"), action: #selector(lockNow), keyEquivalent: "")
         mainMenu.addItem(NSMenuItem.separator())
