@@ -2,7 +2,9 @@
 
 [下载 macOS 版](https://github.com/homekevin001/BLEUnlock/releases/latest) · [上游项目](https://github.com/ts1/BLEUnlock) · [原版选项说明](https://github.com/ts1/BLEUnlock#options)
 
-本分支是基于 [BLEUnlock 1.12.2](https://github.com/ts1/BLEUnlock/releases/tag/1.12.2) 的合盖运行候选版。**尚待接电和电池两种供电的实体合盖验收。** [稳定版 1.13.1](https://github.com/homekevin001/BLEUnlock/releases/tag/v1.13.1) 仅在开盖时防止空闲息屏，无需系统辅助程序。
+BLEUnlock Awake 是基于 [BLEUnlock 1.12.2](https://github.com/ts1/BLEUnlock/releases/tag/1.12.2) 的 macOS 菜单栏应用。正常状态下通过蓝牙距离控制锁屏和解锁。单击图标切换到药片模式，开盖常亮，合盖继续工作。使用电池或接上电源时都能开启。
+
+**1.14.0 需要同时安装应用和配套的电源服务。** 如果只需要开盖常亮，可继续使用不含系统服务的 [1.13.1](https://github.com/homekevin001/BLEUnlock/releases/tag/v1.13.1)。
 
 | 操作 | 结果 |
 | --- | --- |
@@ -15,12 +17,22 @@
 
 **不要在包内或通风受阻的地方运行。** 按 [Apple 的通风要求](https://support.apple.com/zh-cn/102336) 在平稳、通风良好的表面使用。**药片亮起时，合盖后可能直接回到已解锁的桌面。** 离开电脑前请按 Control-Command-Q 手动锁屏。开关没有固定倒计时。电量不高于 20%、系统报告严重或危急热状态、切换用户、系统实际睡眠、退出或失联都会触发恢复。恢复电源设置不保证立即入睡，也无法保证网络或具体任务持续可用。
 
-## 合盖运行候选版
+## 安装和升级
 
-1. 使用同一次构建生成的应用 ZIP 与独立的 Power PKG，两者通过签名哈希配对。停止旧会话，关闭其他全局防睡功能。安装 PKG 需要一次管理员认证。系统服务只有固定的启用、续期和结束接口。应用不接收管理员密码。
-2. 解压应用，退出旧版后替换应用。保持原有设置和钥匙串路径，签名变化可能要求重新授权。缺少匹配的服务时不会显示已成功开启。
-3. 想使用苹果菜单中的“睡眠”，请先结束会话。系统级开关可能同时阻止手动睡眠。重启后不会自动开启会话。
-4. 回退时结束会话并退出，确认 `pmset -g` 中 `SleepDisabled` 已恢复。管理员可检查后执行 `sudo /bin/sh ./uninstall-power-service.sh` 移除本项目的辅助程序和启动项，再换回稳定版。有未恢复的标记时脚本会拒绝卸载。
+从 [1.14.0 正式版](https://github.com/homekevin001/BLEUnlock/releases/tag/v1.14.0) 下载以下文件。应用和服务通过签名哈希配对，请使用同一次构建的文件，包括从候选版升级时。
+
+- [应用 ZIP](https://github.com/homekevin001/BLEUnlock/releases/download/v1.14.0/BLEUnlock-Awake-1.14.0.zip)
+- [Power 服务 PKG](https://github.com/homekevin001/BLEUnlock/releases/download/v1.14.0/BLEUnlock-Awake-Power-1.14.0.pkg)
+- [SHA-256 校验文件](https://github.com/homekevin001/BLEUnlock/releases/download/v1.14.0/SHA256SUMS.txt)
+
+1. 在三个文件所在的目录执行 `shasum -a 256 -c SHA256SUMS.txt`，确认两个包均通过。应用为本地临时签名，PKG 没有开发者证书签名，两者均未经 Apple 公证。macOS 可能拦截下载的文件。也可按下文从源码构建。
+2. 结束旧版药片会话，确认恢复睡眠后退出旧版。关闭其他全局防睡功能。
+3. 先安装 Power PKG，在 macOS 安装器中完成管理员认证。应用不接收管理员密码。再解压 ZIP，将应用放入“应用程序”文件夹，替换旧版后启动。升级保留设置和钥匙串路径，系统可能要求重新授权。
+4. 单击蓝牙图标，确认出现药片。再次单击恢复蓝牙监测。想使用苹果菜单中的“睡眠”时，请先结束药片。重启后不会自动开启药片。
+
+### 卸载电源服务或退回旧版
+
+结束药片，确认 `pmset -g` 中的 `SleepDisabled` 已恢复，再退出应用。下载或从源码目录打开[卸载脚本](https://github.com/homekevin001/BLEUnlock/blob/v1.14.0/uninstall-power-service.sh)，检查内容后在脚本所在目录执行 `sudo /bin/sh ./uninstall-power-service.sh`。脚本只移除配套服务和启动项，有未恢复的标记时会拒绝卸载。随后可移除应用或换回 1.13.1。
 
 ### 设计和验证
 
@@ -32,7 +44,7 @@
 
 应用不写亮度、屏保或密码等待时间，也不会在药片模式下替用户解锁。系统自行锁屏或手动锁屏后仍需正常解锁。
 
-实机验收需要分别在接电、仅电池且无外接屏时进行。开盖检查屏幕空闲行为，合盖至少两分钟，检查内屏状态、前台任务的时间记录和睡眠日志，再结束会话检查普通合盖睡眠。另测客户端退出、服务重启和供电切换。从完全合上的边缝观察实际光线。菜单图标、系统显示状态和机盖标志的亮度记录都不能单独证明内屏已暗。
+在一台使用 PROLED XDR 内屏的 MacBook Pro 上，1.14.0 的最终候选版已分别完成电池和接电合盖测试，均未连接外接屏。合盖期间边缝无可见光，后台采样连续，开盖直接回到桌面。此结果仅覆盖测试机和当时的配置。其他屏幕、外接显示器和系统策略可能影响结果。
 
 ## 蓝牙设置
 
@@ -65,9 +77,9 @@ shasum -a 256 -c BLEUnlock-Awake-*.zip.sha256 BLEUnlock-Awake-Power-*.pkg.sha256
 
 ## English
 
-This branch is a closed-lid candidate. Only test it on a ventilated surface. Never run the Mac in a bag. Install the matching Power package and app from the same build. Click once to pause Bluetooth and keep working on AC or battery. The tablet appears only after the system confirms the request. The display stays awake while open and unlocked. While closed, a black window covers the active, non-mirrored built-in screen. The display session stays awake. Remote viewers capturing that display may also see black. Reopening the lid, locking or ending the session removes the window. The desktop may remain unlocked. Lock manually before leaving the Mac. Click again to restore normal sleep and proximity monitoring.
+BLEUnlock Awake 1.14.0 adds a closed-lid session. Use it on a hard, well-ventilated surface. Never run the Mac in a bag. Download the matching ZIP, Power PKG and SHA256SUMS.txt from [the release](https://github.com/homekevin001/BLEUnlock/releases/tag/v1.14.0). Verify both files, end the previous session and quit the old app. Install the Power package before replacing and opening the app. Click once to pause Bluetooth and keep working on AC or battery. The tablet appears only after the system confirms the request. The display stays awake while open and unlocked. While closed, a black window covers the active, non-mirrored built-in screen. The display session stays awake. Remote viewers capturing that display may also see black. Reopening the lid, locking or ending the session removes the window. The desktop may remain unlocked. Lock manually before leaving the Mac. Click again to restore normal sleep and proximity monitoring.
 
-This uses a global, persistent macOS setting. A narrowly scoped launch daemon checks the paired client, battery and thermal state, restores on disconnect, and checks for unfinished cleanup at boot. Stop the session before using manual sleep or uninstalling. The local build is ad hoc signed and has not been notarized. The stable 1.13.1 release remains display-only.
+This uses a global, persistent macOS setting. A narrowly scoped launch daemon checks the paired client, battery and thermal state, restores on disconnect, and checks for unfinished cleanup at boot. Stop the session before using manual sleep or uninstalling. The app is ad hoc signed and the installer is unsigned. Neither is notarized. Version 1.13.1 remains available for users who only need to keep the display awake with the lid open.
 
 ## License and credits
 
