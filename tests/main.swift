@@ -104,13 +104,12 @@ func reminderTests() {
             h.pad = pad
             let reminder = h.makeReminder()
             reminder.start()
-            h.advance(0.37)
-            check(h.writes.isEmpty && h.taps.isEmpty, "allow the physical close to settle")
+            check(h.writes == (logo ? [true] : []), "start immediately when already dark")
             h.advance(7)
             check(h.writes == (logo ? edges : []), "only a dedicated logo gets events")
             check(h.ledOnAtTap == (pad ? Array(repeating: logo, count: 3) : []), "independent feedback")
             check(h.powered == logo && !h.connected, "hold without an open actuator")
-            if pad && !logo { check(h.taps.first! >= 1, "timed taps without light") }
+            if pad && !logo { check(h.taps.first == 0, "no delay without light") }
             let samples = h.samples
             h.advance(35)
             check(h.samples == samples, "no polls in steady state")
@@ -119,6 +118,21 @@ func reminderTests() {
             reminder.stop()
             check(!h.powered && h.handoffs == (logo ? 1 : 0), "release exactly once")
         }
+    }
+    do {
+        let h = FakeReminderHardware()
+        h.reading = .lit
+        let reminder = h.makeReminder()
+        reminder.start()
+        h.advance(0.10)
+        check(h.writes.isEmpty && h.taps.isEmpty, "respect a still-lit logo")
+        h.reading = .dark
+        h.advance(0.024)
+        check(h.writes == [true] && h.taps.isEmpty, "request at first dark sample")
+        h.reading = .lit
+        h.advance(0.024)
+        check(h.taps.first == h.now, "tap on the first rise without a fixed delay")
+        reminder.stop()
     }
     do {
         let h = FakeReminderHardware()
@@ -223,6 +237,7 @@ func reminderTests() {
     h.advance(5)
     check(h.probes == 3 && !h.powered && !session.paused, "low battery ends steady state")
     let stalled = FakeReminderHardware()
+    stalled.reading = .changing
     let reminder = stalled.makeReminder()
     reminder.start()
     stalled.now = 12

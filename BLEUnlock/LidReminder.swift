@@ -39,24 +39,20 @@ final class LidReminder {
         started = clock()
         count = 0
         pad = hardware.connectPad()
-        nextTap = started + 1
+        nextTap = started
+        due = started
         let logo = hardware.connectLogo()
         guard logo || pad else { stop(); return }
-        if logo {
-            phase = .dark
-            due = started + 0.38
-        } else {
-            hardware.releaseLogo()
-            phase = .taps
-            due = nextTap
-        }
+        phase = logo ? .dark : .taps
+        if !logo { hardware.releaseLogo() }
         let timer = Timer(timeInterval: 0.024, repeats: true) { [weak self] firing in
             guard let self, self.timer === firing else { return }
             self.tick()
         }
-        timer.fireDate = Date(timeIntervalSinceNow: max(0, due - clock()))
         self.timer = timer
         RunLoop.main.add(timer, forMode: .common)
+        // Start immediately. Only a real, still-lit logo can delay the first edge.
+        tick()
     }
 
     func stop() {
@@ -78,7 +74,7 @@ final class LidReminder {
         nextTap = time + 0.78
         guard pad else { return }
         let accepted = hardware.tap()
-        statusLog.notice("Lid reminder tap \(self.count) accepted: \(accepted)")
+        statusLog.notice("Lid reminder tap \(self.count) at \(time - self.started)s accepted: \(accepted)")
         if !accepted || count == 3 {
             hardware.releasePad()
             pad = false
@@ -101,6 +97,7 @@ final class LidReminder {
                 guard hardware.setLogoLit(true) else { tapsOnly(); return }
                 phase = .rising
                 due = clock()
+                if count == 0 { statusLog.notice("First logo request at \(now - self.started)s") }
             } else if reading == .lit {
                 if count == 3 {
                     // The fourth rise stays under macOS automatic brightness.

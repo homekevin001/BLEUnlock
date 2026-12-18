@@ -173,7 +173,21 @@ def save_artifact(path):
     print(checksum.strip())
 
 
-def package(stage):
+def sign_app(app, identity):
+    options = ["codesign", "--force", "--options", "runtime", "--timestamp=none"]
+    if identity is None:
+        run(*options, "--sign", "-", app)
+        return
+    # A local self-signed identity stays in Keychain. Pin the leaf and the
+    # bundle ID, independently of the helper's per-build client check.
+    if not re.fullmatch(r"[a-fA-F0-9]{40}", identity):
+        raise ValueError("Expected a local signing certificate SHA-1 fingerprint")
+    requirement = f'identifier "{BUNDLE_ID}" and certificate leaf = H"{identity}"'
+    run(*options, "--sign", identity, "--requirements", "=designated => " + requirement, app)
+    run("codesign", "--verify", "--strict", "--all-architectures", "-R=" + requirement, app)
+
+
+def package(stage, identity):
     app = stage / APP
     contents = app / "Contents"
     resources = contents / "Resources"
@@ -200,7 +214,7 @@ def package(stage):
     (contents / "Info.plist").write_bytes(plistlib.dumps(info))
     slices = [compile_swift(arch) for arch in ARCHS]
     run("xcrun", "lipo", "-create", *slices, "-output", executables / "BLEUnlock")
-    run("codesign", "--force", "--options", "runtime", "--timestamp=none", "--sign", "-", app)
+    sign_app(app, identity)
     verify(app)
     archive = BUILD / ("BLEUnlock-Awake-" + info["CFBundleShortVersionString"] + ".zip")
     packed = stage / archive.name
@@ -215,10 +229,12 @@ def package(stage):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["test", "smoke", "package"], default="package", nargs="?")
+    parser.add_argument("--sign-local", metavar="FINGERPRINT",
+                        help="Use a fixed local signing certificate from Keychain for the app")
     args = parser.parse_args()
     if args.mode == "package":
         with TemporaryDirectory() as temp:
-            package(Path(temp))
+            package(Path(temp), args.sign_local)
     else:
         power_tests(xpc=args.mode == "smoke")
         run(compile_swift(platform.machine(), tests=True), args.mode)
