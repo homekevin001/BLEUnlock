@@ -41,6 +41,8 @@ final class AwakeSession {
     private let display: AwakeLease
     private let system: SystemLease
     private let setCovered: (Bool) -> Void
+    private let reminder: LidReminder
+    private var coverRequested = false
     private(set) var paused = false
     private(set) var active = false
     private(set) var generation: UInt64 = 0
@@ -52,9 +54,11 @@ final class AwakeSession {
     var didChange: (PowerStatus) -> Void = { _ in }
 
     init(display: AwakeLease = DisplayLease(), system: SystemLease = PowerConnection(),
+         reminder: LidReminder = LidReminder(),
          setCovered: @escaping (Bool) -> Void = ClosedLidDisplay().setCovered) {
         self.display = display
         self.system = system
+        self.reminder = reminder
         self.setCovered = setCovered
     }
 
@@ -115,11 +119,20 @@ final class AwakeSession {
             guard display.acquire() else { fail(.unavailable); return }
             holdingDisplay = true
         }
-        setCovered(active && closed && holdingDisplay)
+        showCover(active && closed && holdingDisplay)
+    }
+
+    private func showCover(_ covered: Bool) {
+        // Display rearrangements and renewals can redraw the cover, but only
+        // the transition into a confirmed closed session triggers feedback.
+        setCovered(covered)
+        guard covered != coverRequested else { return }
+        coverRequested = covered
+        if covered { reminder.start() } else { reminder.stop() }
     }
 
     func releaseDisplay() {
-        setCovered(false)
+        showCover(false)
         if holdingDisplay { display.release(); holdingDisplay = false }
     }
 

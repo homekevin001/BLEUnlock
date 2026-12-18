@@ -61,13 +61,16 @@ def compile_swift(arch, tests=False):
     exe = BUILD / ("SessionTests" if tests else "BLEUnlock-" + arch)
     run("xcrun", "clang", "-target", target, "-isysroot", SDK, "-O2", "-c",
         "BLEUnlock/lowlevel.c", "-o", obj)
+    driver = BUILD / ("reminder-" + obj.name)
+    run("xcrun", "clang", "-target", target, "-isysroot", SDK, "-O2", "-fobjc-arc",
+        "-c", "BLEUnlock/ReminderHardware.m", "-o", driver)
     options = ["-D", "SESSION_TESTS", "tests/main.swift"] if tests else ["-O", "-whole-module-optimization"]
     run("xcrun", "swiftc", "-swift-version", "5", "-sdk", SDK, "-target", target,
         "-module-cache-path", BUILD / "module-cache", "-module-name", "BLEUnlock",
         "-file-prefix-map", str(ROOT) + "=.", "-import-objc-header", "BLEUnlock/BLEUnlock-Bridging-Header.h",
         "-framework", "IOKit", "-F", SDK + "/System/Library/PrivateFrameworks",
         "-framework", "MediaRemote", "-framework", "login", *options,
-        *sorted(Path("BLEUnlock").glob("*.swift")), obj, "-o", exe)
+        *sorted(Path("BLEUnlock").glob("*.swift")), obj, driver, "-o", exe)
     return exe
 
 

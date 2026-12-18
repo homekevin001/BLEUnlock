@@ -44,6 +44,197 @@ final class Observer: BLEDelegate {
     func bluetoothPowerWarn() {}
 }
 
+// Never address real hardware for synthetic lid notifications, including smoke.
+final class FakeReminderHardware: ReminderHardware {
+    var now = 0.0
+    var logo = true, pad = true, allowed = true
+    var powered = false, connected = false, delayed = false
+    var failWrite = 0, failTap = 0
+    var reading: BLULogoReading?
+    var probes = 0, samples = 0, handoffs = 0
+    var writes: [Bool] = []
+    var taps: [Double] = []
+    var ledOnAtTap: [Bool] = []
+    private weak var driver: LidReminder?
+    func makeReminder() -> LidReminder {
+        let reminder = LidReminder(hardware: self, clock: { [unowned self] in self.now })
+        driver = reminder
+        return reminder
+    }
+
+    func closedAndAwake() -> Bool { allowed }
+    func connectPad() -> Bool { connected = pad; return pad }
+    func connectLogo() -> Bool { probes += 1; return logo }
+    func setLogoLit(_ lit: Bool) -> Bool {
+        writes.append(lit)
+        powered = lit
+        return writes.count != failWrite
+    }
+    func readLogo() -> BLULogoReading {
+        samples += 1
+        return reading ?? (powered ? (delayed ? .changing : .lit) : .dark)
+    }
+    func releaseLogo() {
+        if powered { handoffs += 1 }
+        powered = false
+    }
+    func tap() -> Bool {
+        guard connected else { fatalError("actuator not connected") }
+        ledOnAtTap.append(powered)
+        taps.append(now)
+        return taps.count != failTap
+    }
+    func releasePad() { connected = false }
+
+    func advance(_ seconds: Double) {
+        let end = now + seconds
+        while now < end {
+            now = min(end, now + 0.024)
+            driver?.tick()
+        }
+    }
+}
+
+func reminderTests() {
+    let edges = [true, false, true, false, true, false, true]
+    for logo in [false, true] {
+        for pad in [false, true] {
+            let h = FakeReminderHardware()
+            h.logo = logo
+            h.pad = pad
+            let reminder = h.makeReminder()
+            reminder.start()
+            h.advance(0.37)
+            check(h.writes.isEmpty && h.taps.isEmpty, "allow the physical close to settle")
+            h.advance(7)
+            check(h.writes == (logo ? edges : []), "only a dedicated logo gets events")
+            check(h.ledOnAtTap == (pad ? Array(repeating: logo, count: 3) : []), "independent feedback")
+            check(h.powered == logo && !h.connected, "hold without an open actuator")
+            if pad && !logo { check(h.taps.first! >= 1, "timed taps without light") }
+            let samples = h.samples
+            h.advance(35)
+            check(h.samples == samples, "no polls in steady state")
+            check(h.writes == (logo ? edges : []), "steady state never rewrites light")
+            reminder.stop()
+            reminder.stop()
+            check(!h.powered && h.handoffs == (logo ? 1 : 0), "release exactly once")
+        }
+    }
+    do {
+        let h = FakeReminderHardware()
+        h.delayed = true
+        let reminder = h.makeReminder()
+        reminder.start()
+        h.advance(0.98)
+        check(h.taps.isEmpty && h.writes == [true], "tap waits for driver readback")
+        h.delayed = false
+        h.advance(0.04)
+        check(h.taps.count == 1 && h.taps[0] >= 0.98, "tap on first confirmed light")
+        h.advance(0.41)
+        check(h.writes == [true], "measure flash from confirmed light")
+        h.advance(0.08)
+        check(h.writes == [true, false], "fade after visible interval")
+        h.advance(4)
+        h.powered = false
+        h.advance(5)
+        check(!h.powered && h.writes == edges, "system dimming wins without a fight")
+    }
+    for failure in 1...7 {
+        let h = FakeReminderHardware()
+        h.failWrite = failure
+        let reminder = h.makeReminder()
+        reminder.start()
+        h.advance(8)
+        check(h.writes == Array(edges.prefix(failure)) && !h.powered, "partial control failure releases logo")
+        check(h.taps.count == 3 && !h.connected, "finish remaining taps only")
+    }
+    for failure in 1...3 {
+        let h = FakeReminderHardware()
+        h.failTap = failure
+        let reminder = h.makeReminder()
+        reminder.start()
+        h.advance(8)
+        check(h.powered && h.writes == edges && h.taps.count == failure, "tap failure leaves light intact")
+        reminder.stop()
+    }
+    for state in [BLULogoReading.changing, .unavailable, .lit] {
+        let h = FakeReminderHardware()
+        h.reading = state
+        let reminder = h.makeReminder()
+        reminder.start()
+        h.advance(7)
+        check(h.taps.count == 3 && h.writes.isEmpty, "no write when initial darkness cannot be verified")
+    }
+    do {
+        let h = FakeReminderHardware()
+        h.delayed = true
+        let reminder = h.makeReminder()
+        reminder.start()
+        h.advance(8)
+        check(h.writes == [true] && h.handoffs == 1 && h.taps.count == 3, "bounded first rise timeout")
+    }
+    for t in [0.1, 0.4, 0.6, 1.0, 1.3, 2.1, 2.5, 2.9, 4.0] {
+        let h = FakeReminderHardware()
+        let reminder = h.makeReminder()
+        reminder.start()
+        h.advance(t)
+        h.allowed = false
+        if t >= 2.5 { reminder.stop() }
+        let sent = h.taps.count, events = h.writes.count
+        h.advance(8)
+        check(!h.connected && !h.powered, "cancel on power or lid change")
+        check(h.taps.count == sent && h.writes.count == events, "no stale command")
+    }
+    let h = FakeReminderHardware()
+    let system = TestSystem()
+    system.next = nil
+    var closed = false
+    let session = AwakeSession(display: TestLease(), system: system, reminder: h.makeReminder(), setCovered: { _ in })
+    session.lidClosed = { closed }
+    session.canPresent = { true }
+    closed = true
+    session.refreshDisplay()
+    closed = false
+    session.start()
+    closed = true
+    session.refreshDisplay()
+    h.advance(2)
+    check(h.probes == 0, "no event until the service confirms")
+    system.report?(.ready)
+    for _ in 0..<10 { session.refreshDisplay(); h.advance(0.5) }
+    session.heartbeat()
+    check(h.probes == 1 && h.taps.count == 3 && h.powered, "one sequence despite screen changes")
+    session.releaseDisplay()
+    session.refreshDisplay()
+    check(!h.powered && h.probes == 1, "cannot restart while locked or still closed")
+    closed = false
+    session.refreshDisplay()
+    closed = true
+    session.refreshDisplay()
+    h.advance(0.5)
+    closed = false
+    session.refreshDisplay()
+    h.advance(3)
+    check(h.probes == 2 && h.taps.count == 4 && !h.powered && !h.connected, "early open stops burst")
+    closed = true
+    session.refreshDisplay()
+    h.advance(5)
+    system.report?(.reserve)
+    h.advance(5)
+    check(h.probes == 3 && !h.powered && !session.paused, "low battery ends steady state")
+    let stalled = FakeReminderHardware()
+    let reminder = stalled.makeReminder()
+    reminder.start()
+    stalled.now = 12
+    reminder.tick()
+    check(stalled.taps.isEmpty && stalled.writes.isEmpty && !stalled.connected, "never replay a stale burst")
+    let disabled = FakeReminderHardware()
+    disabled.allowed = false
+    let disarmed = disabled.makeReminder()
+    disarmed.start()
+    check(disabled.probes == 0 && !disabled.connected, "require actual sleep prevention")
+}
+
 func sessionTests() {
     check(AwakeSession.click(.leftMouseUp, control: false) == .toggle, "primary button")
     check(AwakeSession.click(.rightMouseUp, control: false) == .menu, "secondary button")
@@ -51,7 +242,8 @@ func sessionTests() {
     let lease = TestLease()
     let system = TestSystem()
     var covered = false
-    let session = AwakeSession(display: lease, system: system, setCovered: { covered = $0 })
+    let session = AwakeSession(display: lease, system: system, reminder: FakeReminderHardware().makeReminder(),
+                               setCovered: { covered = $0 })
     let ticket = session.generation
     var unlocked = false
     var closed: Bool? = false
@@ -287,6 +479,13 @@ func verifyTabletMask() {
 
 // A dedicated test executable, with Bluetooth disabled and no access to login items or passwords.
 func smokeTest() {
+    let hardware = FakeReminderHardware()
+    let sequence = LidReminder(hardware: hardware)
+    sequence.start()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 3.8))
+    check(hardware.ledOnAtTap == [true, true, true] && hardware.writes == [true, false, true, false, true, false, true],
+          "real timer drives one burst and then holds")
+    sequence.stop()
     let app = TestApplication.shared as! TestApplication
     app.setActivationPolicy(.accessory)
     let delegate = AppDelegate()
@@ -305,7 +504,7 @@ func smokeTest() {
         check(!cover.isRestorable && cover.animationBehavior == .none, "no restoration or fade")
     }
     var covered = false
-    delegate.awake = AwakeSession(system: system, setCovered: { covered = $0 })
+    delegate.awake = AwakeSession(system: system, reminder: FakeReminderHardware().makeReminder(), setCovered: { covered = $0 })
     var closed = false
     delegate.awake.lidClosed = { closed }
     delegate.constructMenu()
@@ -391,6 +590,7 @@ func smokeTest() {
 }
 
 sessionTests()
+reminderTests()
 monitorTests()
 migrationTests()
 if CommandLine.arguments.contains("smoke") { smokeTest() }

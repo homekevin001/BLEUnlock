@@ -4,7 +4,7 @@
 
 BLEUnlock Awake 是基于 [BLEUnlock 1.12.2](https://github.com/ts1/BLEUnlock/releases/tag/1.12.2) 的 macOS 菜单栏应用。正常状态下通过蓝牙距离控制锁屏和解锁。单击图标切换到药片模式，开盖常亮，合盖继续工作。使用电池或接上电源时都能开启。
 
-**1.14.0 需要同时安装应用和配套的电源服务。** 如果只需要开盖常亮，可继续使用不含系统服务的 [1.13.1](https://github.com/homekevin001/BLEUnlock/releases/tag/v1.13.1)。
+**从 1.14.0 起，应用和电源服务需要配套安装。** 如果只需要开盖常亮，可继续使用不含系统服务的 [1.13.1](https://github.com/homekevin001/BLEUnlock/releases/tag/v1.13.1)。
 
 | 操作 | 结果 |
 | --- | --- |
@@ -17,9 +17,17 @@ BLEUnlock Awake 是基于 [BLEUnlock 1.12.2](https://github.com/ts1/BLEUnlock/re
 
 **不要在包内或通风受阻的地方运行。** 按 [Apple 的通风要求](https://support.apple.com/zh-cn/102336) 在平稳、通风良好的表面使用。**药片亮起时，合盖后可能直接回到已解锁的桌面。** 离开电脑前请按 Control-Command-Q 手动锁屏。开关没有固定倒计时。电量不高于 20%、系统报告严重或危急热状态、切换用户、系统实际睡眠、退出或失联都会触发恢复。恢复电源设置不保证立即入睡，也无法保证网络或具体任务持续可用。
 
+## 1.15.0 的合盖提醒
+
+药片开启且桌面未锁定时，每次合盖提醒一次。支持的 Mac 会让 Apple 标志灯闪三次，每次亮起时内置触控板振一下。随后标志灯保持点亮，亮度由 macOS 调节。开盖、锁屏或结束药片会停止提醒并交还系统控制。没有新增开关或后台服务。
+
+提醒仅在 Apple 芯片、macOS 27 上尝试。应用分别检查独立标志灯和内置触控板。只有系统允许标志灯自动调光时才请求闪烁。只有一种硬件受支持时只用这一种，两者都不支持时保留原有防睡和内屏纯黑功能。普通屏幕亮度调节不代表有标志灯。
+
+本功能通过非公开的 CoreBrightness 和 MultitouchSupport 接口实现。参考 [LogoLight 的合盖调光说明](https://github.com/Ark0N/LogoLight/blob/cb3dadc337aab4537ec2cee4d2560c08b8ed422e/docs/corebrightnessd.md#the-lid)，点亮时临时切换亮度服务收到的合盖信号，立即向键盘和显示器传回真实状态。键盘背光或外屏色温可能短暂变化。进入常亮后，提醒计时器停止，不再轮询或补亮。系统升级可能影响兼容性，强制退出后可开盖让系统重新接管。灯灭不能作为电脑已经休眠的依据。
+
 ## 安装和升级
 
-从 [1.14.0 正式版](https://github.com/homekevin001/BLEUnlock/releases/tag/v1.14.0) 下载以下文件。应用和服务通过签名哈希配对，请使用同一次构建的文件，包括从候选版升级时。
+从[正式版页面](https://github.com/homekevin001/BLEUnlock/releases/latest)下载应用 ZIP、Power 服务 PKG 和 SHA256SUMS.txt，或按下文自行构建。应用和服务通过签名哈希配对，请使用同一次构建的文件。以下为上一版 1.14.0 的回退包，不含合盖提醒。
 
 - [应用 ZIP](https://github.com/homekevin001/BLEUnlock/releases/download/v1.14.0/BLEUnlock-Awake-1.14.0.zip)
 - [Power 服务 PKG](https://github.com/homekevin001/BLEUnlock/releases/download/v1.14.0/BLEUnlock-Awake-Power-1.14.0.pkg)
@@ -29,6 +37,7 @@ BLEUnlock Awake 是基于 [BLEUnlock 1.12.2](https://github.com/ts1/BLEUnlock/re
 2. 结束旧版药片会话，确认恢复睡眠后退出旧版。关闭其他全局防睡功能。
 3. 先安装 Power PKG，在 macOS 安装器中完成管理员认证。应用不接收管理员密码。再解压 ZIP，将应用放入“应用程序”文件夹，替换旧版后启动。升级保留设置和钥匙串路径，系统可能要求重新授权。
 4. 单击蓝牙图标，确认出现药片。再次单击恢复蓝牙监测。想使用苹果菜单中的“睡眠”时，请先结束药片。重启后不会自动开启药片。
+5. 如果升级后靠近只能亮屏，请在“隐私与安全性 → 辅助功能”移除旧条目，重新添加“应用程序”中的 BLEUnlock Awake 并开启。已保存的密码可能需要在系统钥匙串弹窗中重新授权。
 
 ### 卸载电源服务或退回旧版
 
@@ -76,6 +85,8 @@ shasum -a 256 -c BLEUnlock-Awake-*.zip.sha256 BLEUnlock-Awake-Power-*.pkg.sha256
 构建脚本从源码编译可执行文件。图标、资源目录和两个界面文件取自校验过的原版资源。本机没有可复用的资源时会下载固定版本的上游发布包，核验整个 ZIP 和每个所用资源的 SHA-256 后再使用。包内不包含上游可执行文件或旧的启动助手。
 
 ## English
+
+Version 1.15.0 adds a reminder on compatible Apple silicon laptops running macOS 27. Closing the lid during an active, unlocked session flashes the Apple logo three times with synchronized trackpad taps, then leaves the logo lit under automatic brightness. Each channel degrades independently. The reminder uses private APIs, may briefly affect keyboard lighting or external display color, and stops on reopening, locking or ending the session. A dark logo does not prove the computer is asleep.
 
 BLEUnlock Awake 1.14.0 adds a closed-lid session. Use it on a hard, well-ventilated surface. Never run the Mac in a bag. Download the matching ZIP, Power PKG and SHA256SUMS.txt from [the release](https://github.com/homekevin001/BLEUnlock/releases/tag/v1.14.0). Verify both files, end the previous session and quit the old app. Install the Power package before replacing and opening the app. Click once to pause Bluetooth and keep working on AC or battery. The tablet appears only after the system confirms the request. The display stays awake while open and unlocked. While closed, a black window covers the active, non-mirrored built-in screen. The display session stays awake. Remote viewers capturing that display may also see black. Reopening the lid, locking or ending the session removes the window. The desktop may remain unlocked. Lock manually before leaving the Mac. Click again to restore normal sleep and proximity monitoring.
 
